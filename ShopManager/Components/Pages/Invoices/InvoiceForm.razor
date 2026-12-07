@@ -10,7 +10,7 @@
     <div class="position-fixed top-0 start-0 w-100 h-100" style="z-index: 1040; background: transparent;" @onclick="CloseAllDropdowns"></div>
 }
 
-<div tabindex="0" @onkeydown="HandleGlobalPosKeyDown" style="outline: none;">
+<div id="invoice-pos" tabindex="0" @onkeydown="HandleGlobalPosKeyDown" style="outline: none;">
 <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
     <div class="d-flex align-items-center gap-2">
         <img src="/images/logo-emblem.png" alt="Logo" class="rounded border bg-white p-0" style="height: 28px; width: 28px; object-fit: contain;" />
@@ -213,7 +213,7 @@ else
                                                     <span class="badge bg-light text-secondary border ms-1" style="font-size: 0.68rem;">@prod.PiecesPerCarton pcs/ctn</span>
                                                 </div>
                                                 <button id="@($"btn-reset-prod-{index}")" type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0 ms-1"
-                                                        @onclick="() => ResetItemProduct(item)" title="Change product">
+                                                        @onkeydown="(e) => OnLineKeyDown(index, e)" @onclick="() => ResetItemProduct(item)" title="Change product">
                                                     <i class="bi bi-pencil-square"></i>
                                                 </button>
                                             </div>
@@ -253,12 +253,13 @@ else
                                                                 @for (int pIdx = 0; pIdx < matches.Count; pIdx++)
                                                                 {
                                                                     var p = matches[pIdx];
-                                                                    var isHighlighted = (pIdx == item.HighlightedIndex);
+                                                                    var optionIndex = pIdx;
+                                                                    var isHighlighted = (optionIndex == item.HighlightedIndex);
                                                                     <button id="@($"prod-opt-{index}-{pIdx}")"
-                                                                            type="button" 
+                                                                            type="button" tabindex="-1"
                                                                             class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 border-bottom @(isHighlighted ? "active bg-primary text-white" : "")"
                                                                             @onclick="() => SelectProductForLine(index, p)"
-                                                                            @onmousemove="() => item.HighlightedIndex = pIdx">
+                                                                            @onmousemove="() => item.HighlightedIndex = optionIndex">
                                                                         <div class="text-start">
                                                                             <div class="fw-bold @(isHighlighted ? "text-white" : "text-dark")">@p.Name</div>
                                                                             <div class="@(isHighlighted ? "text-white-50" : "text-muted")" style="font-size: 0.72rem;">
@@ -287,9 +288,10 @@ else
                                     </td>
                                     <td class="text-center">
                                         <input id="@($"cartons-input-{index}")" type="number" min="0" class="form-control form-control-sm text-center py-1"
+                                               @onfocus="CloseAllDropdowns"
                                                @bind="item.Cartons" @bind:event="oninput"
                                                @bind:after="() => RecalculateItem(item, prod)"
-                                               @onkeydown="(e) => OnCartonsKeyDown(index, e)" />
+                                               @onkeydown="(e) => OnLineKeyDown(index, e, RowField.Cartons)" />
                                         @if (prod != null && prod.PiecesPerCarton > 1)
                                         {
                                             <div class="text-muted" style="font-size: 0.68rem;">
@@ -301,7 +303,7 @@ else
                                         <input id="@($"pieces-input-{index}")" type="number" min="0" class="form-control form-control-sm text-center py-1"
                                                @bind="item.LoosePieces" @bind:event="oninput"
                                                @bind:after="() => RecalculateItem(item, prod)"
-                                               @onkeydown="(e) => OnPiecesKeyDown(index, e)" />
+                                               @onkeydown="(e) => OnLineKeyDown(index, e, RowField.Pieces)" />
                                         <div class="text-muted" style="font-size: 0.68rem;">
                                             Total: <strong>@item.TotalPieces</strong> pcs
                                         </div>
@@ -310,7 +312,7 @@ else
                                         <input id="@($"rate-input-{index}")" type="number" step="0.5" min="0" class="form-control form-control-sm text-end py-1"
                                                @bind="item.UnitPrice" @bind:event="oninput"
                                                @bind:after="RecalculateTotals"
-                                               @onkeydown="(e) => OnRateKeyDown(index, e)" />
+                                               @onkeydown="(e) => OnLineKeyDown(index, e, RowField.Rate)" />
                                         @if (prod != null && item.UnitPrice < prod.LastPurchaseCost && item.UnitPrice > 0)
                                         {
                                             <div class="text-warning small text-end" style="font-size: 0.65rem;">
@@ -392,7 +394,11 @@ else
                     <div class="d-flex justify-content-between align-items-center p-2 rounded bg-light border mb-3 small">
                         <div>
                             <span class="text-muted">Status: </span>
-                            @if (amountPaid >= grandTotal && grandTotal > 0)
+                            @if (amountPaid is null)
+                            {
+                                <span class="badge bg-secondary">Awaiting payment</span>
+                            }
+                            else if (amountPaid >= grandTotal && grandTotal > 0)
                             {
                                 <span class="badge bg-success">PAID</span>
                             }
@@ -478,8 +484,8 @@ else
         <div class="card-body py-1.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2 text-secondary small" style="font-size: 0.75rem;">
             <div class="d-flex align-items-center gap-3 flex-wrap">
                 <span class="fw-bold text-dark"><i class="bi bi-keyboard me-1 text-primary"></i>Keyboard:</span>
-                <span><kbd class="bg-light text-dark border">Enter</kbd> Next / Select / Done</span>
-                <span><kbd class="bg-light text-dark border">Tab</kbd> Add next item row</span>
+                <span><kbd class="bg-light text-dark border">Enter</kbd> Select product / next line / payment</span>
+                <span><kbd class="bg-light text-dark border">Tab / Shift+Tab</kbd> Next / previous field</span>
                 <span><kbd class="bg-light text-dark border">Esc</kbd> Back / Cancel</span>
                 <span><kbd class="bg-light text-dark border">↑ / ↓</kbd> Scroll Results</span>
                 <span><kbd class="bg-success text-white border-0">+</kbd> Full Paid</span>
@@ -543,7 +549,7 @@ else
 
     private List<LineItemModel> lineItems = new();
     private decimal grandTotal = 0;
-    private decimal amountPaid = 0;
+    private decimal? amountPaid;
     private decimal balanceDue = 0;
 
     private bool isLoading = true;
@@ -660,7 +666,7 @@ else
                 customerSearchText = "";
                 showCustomerDropdown = false;
                 customerLedgerBalance = 0;
-                amountPaid = 0;
+                amountPaid = null;
                 invoiceDate = DateTime.Today;
                 originalItems.Clear();
                 RecalculateTotals();
@@ -813,7 +819,7 @@ else
                 await JSRuntime.InvokeVoidAsync("scrollIntoView", $"cust-opt-{customerHighlightedIndex}");
             }
         }
-        else if (e.Key == "Enter")
+        else if (e.Key == "Enter" && !e.CtrlKey)
         {
             if (matches.Any())
             {
@@ -879,28 +885,16 @@ else
         }
         else if (e.Key == "Enter")
         {
-            if (matches.Any())
+            if (e.CtrlKey) return;
+            if (string.IsNullOrWhiteSpace(item.SearchText) && lineItems.Any(row => row.ProductId > 0 && row.TotalPieces > 0))
             {
-                int selIdx = Math.Clamp(item.HighlightedIndex, 0, matches.Count - 1);
-                await SelectProductForLine(index, matches[selIdx]);
-            }
-            else if (string.IsNullOrWhiteSpace(item.SearchText) && lineItems.Any(i => i.ProductId > 0))
-            {
-                // Finished items! Single-key transition to Amount Paid
-                if (index > 0 && item.ProductId == 0 && lineItems.Count > 1)
-                {
-                    lineItems.RemoveAt(index);
-                    RecalculateTotals();
-                }
+                lineItems.RemoveAt(index);
                 await FocusAmountPaidAsync();
             }
-            else if (item.ProductId > 0)
+            else if (item.IsOpen && matches.Count > 0)
             {
-                var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
-                if (prod != null && prod.PiecesPerCarton > 1)
-                    await FocusCartonsAsync(index);
-                else
-                    await FocusPiecesAsync(index);
+                int selected = Math.Clamp(item.HighlightedIndex, 0, matches.Count - 1);
+                await SelectProductForLine(index, matches[selected]);
             }
         }
         else if (e.Key == "Escape")
@@ -954,83 +948,35 @@ else
         item.LoosePieces = 0;
         RecalculateItem(item, prod);
 
-        // Wholesale carton product lands on Cartons, otherwise Pieces
-        if (prod.PiecesPerCarton > 1)
-        {
-            await FocusCartonsAsync(index);
-        }
-        else
-        {
-            await FocusPiecesAsync(index);
-        }
+        await FocusPiecesAsync(index);
     }
 
-    private async Task OnCartonsKeyDown(int index, KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            await FocusPiecesAsync(index);
-        }
-        else if (e.Key == "Escape")
-        {
-            var item = lineItems[index];
-            await ResetItemProduct(item);
-        }
-    }
+    private enum RowField { Product, Cartons, Pieces, Rate }
 
-    private async Task OnPiecesKeyDown(int index, KeyboardEventArgs e)
+    private async Task OnLineKeyDown(int index, KeyboardEventArgs e, RowField field = RowField.Product)
     {
-        if (e.Key == "Enter")
+        var item = lineItems[index];
+        if (e.Key == "Escape")
         {
-            var item = lineItems[index];
-            var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
-            RecalculateItem(item, prod);
-            await FocusRateAsync(index);
-        }
-        else if (e.Key == "Escape")
-        {
-            var item = lineItems[index];
-            var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
-            if (prod != null && prod.PiecesPerCarton > 1)
-            {
+            if (field == RowField.Rate)
+                await FocusPiecesAsync(index);
+            else if (field == RowField.Pieces && products.Any(p => p.Id == item.ProductId && p.PiecesPerCarton > 1))
                 await FocusCartonsAsync(index);
-            }
             else
-            {
                 await ResetItemProduct(item);
-            }
+            return;
         }
-    }
+        if (e.CtrlKey || e.AltKey || e.Key != "Enter") return;
+        if (item.ProductId == 0 || item.TotalPieces <= 0)
+        {
+            errorMessage = "Select a product and enter a quantity before starting the next line.";
+            return;
+        }
 
-    private async Task OnRateKeyDown(int index, KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            // Enter on Rate = done with this item → go to Amount Paid
-            RecalculateTotals();
-            // Clean up any trailing blank rows before jumping to payment
-            while (lineItems.Count > 1 && lineItems.Last().ProductId == 0 && string.IsNullOrWhiteSpace(lineItems.Last().SearchText))
-            {
-                lineItems.RemoveAt(lineItems.Count - 1);
-            }
-            RecalculateTotals();
-            await FocusAmountPaidAsync();
-        }
-        else if (e.Key == "Tab" && !e.ShiftKey)
-        {
-            // Tab on Rate = add next item row (natural table flow)
-            RecalculateTotals();
-            int nextIndex = index + 1;
-            if (nextIndex >= lineItems.Count)
-            {
-                AddLineItem();
-            }
-            await FocusProductAsync(nextIndex);
-        }
-        else if (e.Key == "Escape")
-        {
-            await FocusPiecesAsync(index);
-        }
+        errorMessage = null;
+        int next = index + 1;
+        if (next == lineItems.Count) AddLineItem();
+        await FocusProductAsync(next);
     }
 
     private async Task OnAmountPaidKeyDown(KeyboardEventArgs e)
@@ -1043,7 +989,7 @@ else
         {
             SetCreditOnly();
         }
-        else if (e.Key == "Enter")
+        else if (e.Key == "Enter" && !e.CtrlKey)
         {
             await SaveInvoiceAsync();
         }
@@ -1061,7 +1007,8 @@ else
     private async Task FocusProductAsync(int index)
     {
         await Task.Delay(30);
-        await JSRuntime.InvokeVoidAsync("focusElement", $"product-input-{index}", false);
+        var field = lineItems[index].ProductId == 0 ? "product-input" : "btn-reset-prod";
+        await JSRuntime.InvokeVoidAsync("focusElement", $"{field}-{index}", false);
     }
 
     private async Task FocusCartonsAsync(int index)
@@ -1178,9 +1125,8 @@ else
 
     private void RecalculateTotals()
     {
-        amountPaid = Math.Max(0m, amountPaid);
         grandTotal = lineItems.Sum(i => i.LineTotal);
-        balanceDue = Math.Max(0, grandTotal - amountPaid);
+        balanceDue = Math.Max(0, grandTotal - (amountPaid ?? 0m));
     }
 
     private void SetFullPaid()
@@ -1197,13 +1143,20 @@ else
 
     private async Task SaveInvoiceAsync()
     {
+        if (isSaving) return;
+        if (amountPaid is null || amountPaid < 0)
+        {
+            errorMessage = "Enter the amount received, press + for full payment, or - for credit.";
+            await FocusAmountPaidAsync();
+            return;
+        }
+        var payment = amountPaid.Value;
         if (selectedCustomerId <= 0)
         {
             errorMessage = "Please select a customer for the invoice.";
             return;
         }
 
-        amountPaid = Math.Max(0m, amountPaid);
         foreach (var item in lineItems)
         {
             item.Cartons = Math.Max(0, item.Cartons);
@@ -1269,7 +1222,7 @@ else
                 invoice.CustomerId = selectedCustomerId;
                 invoice.Date = invoiceDate.Date.Add(DateTime.Now.TimeOfDay);
                 invoice.Total = grandTotal;
-                invoice.AmountPaid = amountPaid;
+                invoice.AmountPaid = payment;
 
                 // 4. Apply new items and deduct stock
                 foreach (var item in validItems)
@@ -1305,7 +1258,7 @@ else
                     CustomerId = selectedCustomerId,
                     Date = invoiceDate.Date.Add(DateTime.Now.TimeOfDay),
                     Total = grandTotal,
-                    AmountPaid = amountPaid
+                    AmountPaid = payment
                 };
 
                 foreach (var item in validItems)

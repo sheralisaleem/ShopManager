@@ -68,6 +68,8 @@
                 } else {
                     window.location.href = '/pos';
                 }
+            } else if (e.target?.closest('#invoice-pos') && e.target.id.startsWith('btn-reset-prod-') && e.key === 'Enter') {
+                e.preventDefault();
             } else if (e.target && e.target.id === 'amount-paid-input') {
                 // Prevent typing '+' or '-' symbols into numeric input so Blazor triggers Full/Credit
                 if (e.key === '+' || e.key === '=' || e.key === '-') {
