@@ -1,0 +1,418 @@
+@page "/returns/customer/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+@inject ShopSettingsService SettingsService
+
+<style>
+    @@media print {
+        header, .d-flex.flex-column.flex-shrink-0, .no-print, .btn, nav {
+            display: none !important;
+        }
+        html, body {
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: white !important;
+            font-size: 13px !important;
+            color: black !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        body > div.d-flex {
+            display: block !important;
+        }
+        main {
+            background-color: white !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            min-height: auto !important;
+            display: block !important;
+        }
+        .container-fluid {
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .statement-box {
+            box-shadow: none !important;
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 255mm !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+        }
+        .statement-body {
+            flex: 1 0 auto !important;
+        }
+        .statement-footer {
+            margin-top: auto !important;
+            padding-bottom: 5mm !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        @@page {
+            size: A4 portrait;
+            margin: 12mm;
+        }
+        .table-bordered th, .table-bordered td {
+            border-color: #333 !important;
+        }
+    }
+
+    .statement-box {
+        max-width: 850px;
+        min-height: 850px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .statement-body {
+        flex: 1 0 auto;
+    }
+    .statement-footer {
+        margin-top: auto;
+    }
+</style>
+
+<!-- Action Buttons Bar (Screen Only) -->
+<div class="no-print d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex align-items-center gap-2">
+        <a href="/returns" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Returns Hub
+        </a>
+        <a href="/returns/customer/new" class="btn btn-outline-danger">
+            <i class="bi bi-plus-circle me-1"></i> New Return
+        </a>
+        @if (salesReturn?.Customer != null)
+        {
+            <a href="/customers/@salesReturn.CustomerId/khata" class="btn btn-outline-primary">
+                <i class="bi bi-journal-text me-1"></i> Customer Ledger
+            </a>
+        }
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-primary d-flex align-items-center gap-1 shadow-sm px-4" @onclick="PrintCreditNote">
+            <i class="bi bi-printer-fill"></i> Print Credit Note
+        </button>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-danger" role="status"></div>
+        <div class="text-muted mt-2">Loading Credit Note details...</div>
+    </div>
+}
+else if (salesReturn == null)
+{
+    <div class="alert alert-danger shadow-sm">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>Credit Note #@Id was not found.
+    </div>
+}
+else
+{
+    <div class="statement-box card border shadow-sm p-4 p-md-5 mb-4">
+        <div class="statement-body">
+            <!-- Header -->
+            <div class="d-flex justify-content-between align-items-start border-bottom pb-4 mb-4">
+                <div>
+                    @if (shopSetting?.ShowLogoOnPrint == true)
+                    {
+                        <img src="/images/logo.png" alt="@(shopSetting?.ShopName ?? "Nadeem Traders")" style="height: 55px; width: auto;" class="d-block mb-1" />
+                    }
+                    <h2 class="fw-bold mb-0 text-dark" style="letter-spacing: -0.5px;">@(shopSetting?.ShopName?.ToUpper() ?? "NADEEM TRADERS")</h2>
+                    <div class="text-secondary fw-semibold">@(shopSetting?.Tagline ?? "Tissue Wholesale & Retail Distribution")</div>
+                    <div class="text-muted small mt-1">
+                        <i class="bi bi-geo-alt me-1"></i>@(shopSetting?.Address ?? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore")<br />
+                        <i class="bi bi-telephone me-1"></i>@(shopSetting?.Phone1 ?? "0324-4166322") @(string.IsNullOrWhiteSpace(shopSetting?.Phone2) ? "" : $"| {shopSetting.Phone2}")
+                    </div>
+                </div>
+                <div class="text-end">
+                    <span class="badge bg-danger text-white fs-6 px-3 py-2 text-uppercase mb-2">
+                        CREDIT NOTE / SALES RETURN
+                    </span>
+                    <h4 class="fw-bold text-danger font-monospace mb-1">#CRN-@salesReturn.Id.ToString("D5")</h4>
+                    <div class="text-muted small">
+                        <strong>Date:</strong> @salesReturn.Date.ToString("dd MMM yyyy, hh:mm tt")
+                    </div>
+                    @if (salesReturn.InvoiceId.HasValue)
+                    {
+                        <div class="text-muted small">
+                            <strong>Original Inv #:</strong> <a href="/invoices/@salesReturn.InvoiceId.Value" class="text-decoration-none text-danger font-monospace">#INV-@salesReturn.InvoiceId.Value.ToString("D5")</a>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Customer Details & Return Meta -->
+            <div class="row g-4 mb-4">
+                <div class="col-6">
+                    <div class="p-3 bg-light rounded border h-100">
+                        <span class="text-muted small text-uppercase fw-bold d-block mb-1">Customer Details</span>
+                        <h5 class="fw-bold text-dark mb-1">@salesReturn.Customer?.Name</h5>
+                        @if (!string.IsNullOrWhiteSpace(salesReturn.Customer?.Area))
+                        {
+                            <div class="text-primary small fw-semibold">
+                                <i class="bi bi-pin-map me-1"></i>@salesReturn.Customer.Area
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(salesReturn.Customer?.Phone))
+                        {
+                            <div class="text-muted small">
+                                <i class="bi bi-telephone me-1"></i>@salesReturn.Customer.Phone
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(salesReturn.Customer?.Address))
+                        {
+                            <div class="text-muted small">
+                                <i class="bi bi-geo me-1"></i>@salesReturn.Customer.Address
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="p-3 bg-light rounded border h-100">
+                        <span class="text-muted small text-uppercase fw-bold d-block mb-1">Settlement & Claim Reason</span>
+                        <div class="mb-1">
+                            <span class="text-muted small">Settlement:</span>
+                            @if (salesReturn.RefundType == "CreditNote")
+                            {
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1">
+                                    <i class="bi bi-journal-bookmark-fill me-1"></i>Customer Ledger Deduction
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success-subtle text-success border border-success-subtle ms-1">
+                                    <i class="bi bi-cash me-1"></i>Cash Refund Paid
+                                </span>
+                            }
+                        </div>
+                        <div class="mb-1 small">
+                            <span class="text-muted">Reason:</span>
+                            <strong class="text-dark ms-1">@(salesReturn.Reason ?? "Not specified")</strong>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(salesReturn.Notes))
+                        {
+                            <div class="small text-secondary">
+                                <span>Note:</span> @salesReturn.Notes
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Items Table -->
+            <table class="table table-bordered align-middle mb-4">
+                <thead class="table-light text-center small text-uppercase fw-bold text-secondary">
+                    <tr>
+                        <th style="width: 40px;">#</th>
+                        <th class="text-start">Product Description</th>
+                        <th style="width: 140px;">Returned Qty</th>
+                        <th style="width: 110px;">Total Pcs</th>
+                        <th style="width: 100px;">Rate (Rs.)</th>
+                        <th style="width: 130px;">Condition</th>
+                        <th class="text-end" style="width: 120px;">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ int rowNum = 1; }
+                    @foreach (var item in salesReturn.Items)
+                    {
+                        var ppc = item.Product?.PiecesPerCarton ?? 1;
+                        var ctns = ppc > 1 ? item.QuantityPieces / ppc : 0;
+                        var loose = ppc > 1 ? item.QuantityPieces % ppc : item.QuantityPieces;
+
+                        <tr>
+                            <td class="text-center font-monospace">@(rowNum++)</td>
+                            <td>
+                                <div class="fw-bold text-dark">@item.Product?.Name</div>
+                                @if (ppc > 1)
+                                {
+                                    <div class="text-muted small">Carton Packing: @ppc pcs/ctn</div>
+                                }
+                            </td>
+                            <td class="text-center font-monospace small">
+                                @if (ppc > 1 && ctns > 0)
+                                {
+                                    <span class="fw-bold">@ctns ctn</span>
+                                    @if (loose > 0)
+                                    {
+                                        <span class="text-muted ms-1">+ @loose pcs</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span>@loose pcs</span>
+                                }
+                            </td>
+                            <td class="text-center font-monospace fw-bold text-dark">
+                                @item.QuantityPieces pcs
+                            </td>
+                            <td class="text-center font-monospace">
+                                Rs. @item.UnitPrice.ToString("N2")
+                            </td>
+                            <td class="text-center">
+                                @if (item.IsRestocked)
+                                {
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.72rem;">
+                                        <i class="bi bi-check-circle me-1"></i>Resellable / Restocked
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.72rem;">
+                                        <i class="bi bi-slash-circle me-1"></i>Damaged / Defective
+                                    </span>
+                                }
+                            </td>
+                            <td class="text-end font-monospace fw-bold text-dark">
+                                Rs. @item.Subtotal.ToString("N0")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <!-- Summary & Ledger Reconciliation -->
+            <div class="row justify-content-end mb-4">
+                <div class="col-md-6">
+                    <div class="p-3 bg-light rounded border">
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="fw-bold text-dark">Total Credit Amount:</span>
+                            <span class="fs-5 fw-bold font-monospace text-danger">Rs. @salesReturn.TotalAmount.ToString("N0")</span>
+                        </div>
+                        <div class="d-flex justify-content-between small text-muted mb-1">
+                            <span>Settlement Form:</span>
+                            <span class="fw-semibold text-dark">
+                                @(salesReturn.RefundType == "CreditNote" ? "Deducted from Customer Ledger" : "Paid Cash Refund")
+                            </span>
+                        </div>
+                        @if (salesReturn.RefundType == "CreditNote")
+                        {
+                            <hr class="my-2" />
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">Previous Balance:</span>
+                                <span class="font-monospace fw-bold text-secondary">Rs. @previousLedgerBalance.ToString("N0")</span>
+                            </div>
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">Credit Applied:</span>
+                                <span class="font-monospace fw-bold text-success">- Rs. @salesReturn.CreditReductionAmount.ToString("N0")</span>
+                            </div>
+                            <div class="d-flex justify-content-between fw-bold pt-1 border-top">
+                                <span class="text-dark">Updated Ledger Balance:</span>
+                                <span class="font-monospace @(currentLedgerBalance > 0 ? "text-danger" : "text-success")">
+                                    Rs. @currentLedgerBalance.ToString("N0")
+                                </span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Wholesale Policy Note -->
+            <div class="p-2 border rounded small bg-white text-muted mb-4">
+                <strong>Note:</strong> @(shopSetting?.CreditNotePolicy ?? "Goods returned as per Nadeem Traders return policy (defective/damaged units verified within 24 hours of delivery). Amount credited to Customer Ledger account.")
+            </div>
+        </div>
+
+        <!-- Statement Footer: Signatures -->
+        <div class="statement-footer pt-4 border-top">
+            <div class="row text-center">
+                <div class="col-6">
+                    <div style="border-top: 1px dashed #666; margin: 0 40px 8px 40px;"></div>
+                    <div class="small fw-bold text-secondary text-uppercase">Customer / Store Representative Signature</div>
+                </div>
+                <div class="col-6">
+                    <div style="border-top: 1px dashed #666; margin: 0 40px 8px 40px;"></div>
+                    <div class="small fw-bold text-secondary text-uppercase">Authorized Signature (@(shopSetting?.ShopName ?? "Nadeem Traders"))</div>
+                </div>
+            </div>
+            <div class="text-center text-muted small mt-3">
+                Thank you for your business! • @(shopSetting?.ShopName ?? "Nadeem Traders") @(shopSetting?.City ?? "Lahore") (WhatsApp: @(shopSetting?.WhatsAppNumber ?? "0324-4166322"))
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool isLoading = true;
+    private SalesReturn? salesReturn;
+    private ShopSetting? shopSetting;
+    private decimal previousLedgerBalance = 0m;
+    private decimal currentLedgerBalance = 0m;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReturnData();
+    }
+
+    private async Task LoadReturnData()
+    {
+        isLoading = true;
+        try
+        {
+            shopSetting = await SettingsService.GetSettingsAsync();
+
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            salesReturn = await db.SalesReturns
+                .Include(r => r.Customer)
+                .Include(r => r.Items)
+                    .ThenInclude(i => i.Product)
+                .FirstOrDefaultAsync(r => r.Id == Id);
+
+            if (salesReturn?.Customer != null)
+            {
+                var custId = salesReturn.CustomerId;
+                var cust = salesReturn.Customer;
+
+                var invoices = await db.Invoices
+                    .Where(i => i.CustomerId == custId)
+                    .Select(i => new { i.Total, i.AmountPaid })
+                    .ToListAsync();
+
+                var payments = await db.CustomerPayments
+                    .Where(p => p.CustomerId == custId)
+                    .Select(p => p.Amount)
+                    .ToListAsync();
+
+                var returns = await db.SalesReturns
+                    .Where(r => r.CustomerId == custId)
+                    .Select(r => new { r.Id, r.CreditReductionAmount })
+                    .ToListAsync();
+
+                var totalInv = invoices.Sum(i => i.Total);
+                var totalPaid = invoices.Sum(i => i.AmountPaid) + payments.Sum();
+                var allCredits = returns.Sum(r => r.CreditReductionAmount);
+
+                currentLedgerBalance = Math.Max(0m, cust.StartingBalance + totalInv - totalPaid - allCredits);
+                previousLedgerBalance = currentLedgerBalance + salesReturn.CreditReductionAmount;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading Credit Note: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PrintCreditNote()
+    {
+        await JSRuntime.InvokeVoidAsync("window.print");
+    }
+}

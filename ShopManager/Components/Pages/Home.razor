@@ -1,0 +1,705 @@
+@page "/"
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<!-- Sleek Executive Top Bar: Identity, Date & Quick Actions -->
+<div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom flex-wrap gap-2">
+    <div>
+        <div class="d-flex align-items-center gap-2">
+            <h4 class="fw-bold mb-0 text-dark" style="letter-spacing: -0.02em;">Trading Dashboard</h4>
+        </div>
+        <div class="text-secondary small mt-0.5" style="font-size: 0.78rem;">
+            @DateTime.Today.ToString("dddd, dd MMMM yyyy")
+        </div>
+    </div>
+
+    <!-- Contextual Action Hub -->
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <a href="/purchases/new" class="btn btn-sm btn-outline-secondary px-3 py-1.5 d-flex align-items-center gap-1.5 shadow-xs">
+            <i class="bi bi-box-arrow-in-down text-primary"></i>
+            <span>Inward Stock Bill</span>
+        </a>
+        <a href="/expenses" class="btn btn-sm btn-outline-secondary px-3 py-1.5 d-flex align-items-center gap-1.5 shadow-xs">
+            <i class="bi bi-wallet2 text-danger"></i>
+            <span>Log Expense</span>
+        </a>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="text-muted mt-2 small">Loading executive dashboard metrics...</div>
+    </div>
+}
+else
+{
+    <!-- 4 Unified Executive Metric Cards (Whitespace, High-Contrast, Zero-Redundancy) -->
+    <div class="row g-3.5 mb-4">
+        <!-- 1. Net Sales Turnover + Period Selector -->
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-3.5 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Turnover</span>
+                            <div class="btn-group btn-group-sm p-0.5 bg-light border rounded-2" role="group" aria-label="Sales Period">
+                                <button type="button" 
+                                        class="btn btn-sm py-0.5 px-1.5 border-0 @(selectedPeriod == SalesPeriod.Daily ? "btn-primary shadow-xs fw-semibold" : "btn-light text-secondary")" 
+                                        style="font-size: 0.68rem; border-radius: 4px;" 
+                                        @onclick="() => SetPeriod(SalesPeriod.Daily)">
+                                    Day
+                                </button>
+                                <button type="button" 
+                                        class="btn btn-sm py-0.5 px-1.5 border-0 @(selectedPeriod == SalesPeriod.Weekly ? "btn-primary shadow-xs fw-semibold" : "btn-light text-secondary")" 
+                                        style="font-size: 0.68rem; border-radius: 4px;" 
+                                        @onclick="() => SetPeriod(SalesPeriod.Weekly)">
+                                    Week
+                                </button>
+                                <button type="button" 
+                                        class="btn btn-sm py-0.5 px-1.5 border-0 @(selectedPeriod == SalesPeriod.Monthly ? "btn-primary shadow-xs fw-semibold" : "btn-light text-secondary")" 
+                                        style="font-size: 0.68rem; border-radius: 4px;" 
+                                        @onclick="() => SetPeriod(SalesPeriod.Monthly)">
+                                    Month
+                                </button>
+                                <button type="button" 
+                                        class="btn btn-sm py-0.5 px-1.5 border-0 @(selectedPeriod == SalesPeriod.Yearly ? "btn-primary shadow-xs fw-semibold" : "btn-light text-secondary")" 
+                                        style="font-size: 0.68rem; border-radius: 4px;" 
+                                        @onclick="() => SetPeriod(SalesPeriod.Yearly)">
+                                    Year
+                                </button>
+                            </div>
+                        </div>
+                        <div class="fs-4 fw-bold text-dark font-monospace">Rs. @currentNetSales.ToString("N0")</div>
+                        <div class="text-muted small mt-1" style="font-size: 0.75rem;">
+                            @currentInvoiceCount bills issued • @currentCartonsSold.ToString("N1") ctn sold
+                        </div>
+                    </div>
+                    <div class="small text-muted d-flex justify-content-between align-items-center mt-3 pt-2.5 border-top" style="font-size: 0.75rem;">
+                        <span class="text-nowrap">Profit: <strong class="@(currentNetProfit >= 0 ? "text-success" : "text-danger")">Rs. @currentNetProfit.ToString("N0")</strong></span>
+                        <span class="badge @(currentNetProfit >= 0 ? "bg-success-subtle text-success border border-success-subtle" : "bg-danger-subtle text-danger border border-danger-subtle")" style="font-size: 0.68rem;">
+                            @(currentNetSales > 0 ? $"{((currentNetProfit / currentNetSales) * 100m):F1}% margin" : "0.0% margin")
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. Cash Inflow & Counter Pulse -->
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-3.5 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">Cash Collected Today</span>
+                        </div>
+                        <div class="fs-4 fw-bold text-success font-monospace">+Rs. @totalCashInToday.ToString("N0")</div>
+                    </div>
+                    <div class="small text-muted d-flex justify-content-between align-items-center mt-3 pt-2.5 border-top" style="font-size: 0.75rem;">
+                        <span class="text-nowrap">Outflows: <strong class="text-danger">-Rs. @todayExpensesTotal.ToString("N0")</strong></span>
+                        <span class="text-dark fw-semibold text-nowrap">Net: Rs. @netCashflowToday.ToString("N0")</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. Customer Receivables (Market Udhaar) -->
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-3.5 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">Customer Receivables</span>
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle font-monospace" style="font-size: 0.68rem;">@debtorCount Debtors</span>
+                        </div>
+                        <div class="fs-4 fw-bold text-danger font-monospace">Rs. @totalCustomerReceivables.ToString("N0")</div>
+                    </div>
+                    <div class="small text-muted d-flex justify-content-between align-items-center mt-3 pt-2.5 border-top">
+                        <span>Collected today: <strong class="text-dark">Rs. @todayCustomerPayments.ToString("N0")</strong></span>
+                        <a href="/customers" class="text-decoration-none small text-danger fw-semibold">
+                            Ledgers →
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. Warehouse Stock Value (With Reorder Alert) -->
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-3.5 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">Stock Asset Value</span>
+                            @if (lowStockCount > 0)
+                            {
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle font-monospace" style="font-size: 0.68rem;">
+                                    @lowStockCount Reorder
+                                </span>
+                            }
+                        </div>
+                        <div class="fs-4 fw-bold text-dark font-monospace">Rs. @totalStockValueAtCost.ToString("N0")</div>
+                    </div>
+                    <div class="small text-muted d-flex justify-content-between align-items-center mt-3 pt-2.5 border-top">
+                        <span>Payables: <strong class="text-dark">Rs. @totalSupplierPayables.ToString("N0")</strong></span>
+                        <a href="/products" class="text-decoration-none small text-primary fw-semibold">
+                            Catalog →
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Operations Grid: Recent Sales (Left 7) vs Tabbed Operations Watchlist (Right 5) -->
+    <div class="row g-3">
+        <!-- Left: Recent Sales & Counter Dispatches -->
+        <div class="col-lg-7">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
+                    <span class="fw-bold text-dark small text-uppercase" style="letter-spacing: 0.5px;">Recent Invoices</span>
+                    <a href="/invoices" class="small text-decoration-none text-primary fw-semibold" style="font-size: 0.8rem;">
+                        View All →
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.84rem;">
+                            <thead class="table-light text-secondary text-uppercase" style="font-size: 0.70rem;">
+                                <tr>
+                                    <th class="ps-3 py-2">Invoice #</th>
+                                    <th class="py-2">Customer / Area</th>
+                                    <th class="text-end py-2">Amount</th>
+                                    <th class="text-center py-2">Status</th>
+                                    <th class="text-center pe-3 py-2">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (recentInvoices.Any())
+                                {
+                                    @foreach (var inv in recentInvoices)
+                                    {
+                                        var bal = Math.Max(0m, inv.Total - inv.AmountPaid);
+                                        var totalPcs = inv.Items.Sum(it => it.QuantityPieces);
+                                        <tr>
+                                            <td class="ps-3 py-2 font-monospace fw-semibold">
+                                                <a href="/invoices/@inv.Id" class="text-decoration-none text-primary">
+                                                    #INV-@inv.Id.ToString("D5")
+                                                </a>
+                                                <div class="text-muted" style="font-size: 0.70rem;">@inv.Date.ToString("dd MMM, hh:mm tt")</div>
+                                            </td>
+                                            <td class="py-2">
+                                                <div class="fw-semibold text-dark">@(inv.Customer?.Name ?? "Walk-in Counter")</div>
+                                                @if (!string.IsNullOrWhiteSpace(inv.Customer?.Area))
+                                                {
+                                                    <span class="badge bg-light text-secondary border" style="font-size: 0.65rem;">
+                                                        @inv.Customer.Area
+                                                    </span>
+                                                }
+                                            </td>
+                                            <td class="text-end py-2 font-monospace">
+                                                <div class="fw-bold text-dark">Rs. @inv.Total.ToString("N0")</div>
+                                                @if (totalPcs > 0)
+                                                {
+                                                    <div class="text-muted" style="font-size: 0.68rem;">@totalPcs pcs</div>
+                                                }
+                                            </td>
+                                            <td class="text-center py-2">
+                                                @if (bal > 0)
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle font-monospace" style="font-size: 0.68rem;">
+                                                        Due Rs. @bal.ToString("N0")
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace" style="font-size: 0.68rem;">Paid</span>
+                                                }
+                                            </td>
+                                            <td class="text-center pe-3 py-2">
+                                                <a href="/invoices/@inv.Id" target="_blank" class="btn btn-sm btn-outline-secondary py-0.5 px-2" title="Print Invoice" style="font-size: 0.75rem;">
+                                                    <i class="bi bi-printer"></i>
+                                                </a>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                                else
+                                {
+                                    <tr>
+                                        <td colspan="5" class="text-center py-4 text-muted small">
+                                            No recent transactions logged yet. Click <strong>Smart POS</strong> to start selling.
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Tabbed Operations Watchlist (Stock Alerts / Top Debtors / Today's Expenses) -->
+        <div class="col-lg-5">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <!-- Tabbed Watchlist Header -->
+                <div class="card-header bg-white py-1.5 px-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-1">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" 
+                                class="btn btn-sm py-1 px-2.5 border-0 @(watchlistTab == "debtors" ? "btn-primary shadow-xs fw-semibold" : "btn-light text-secondary")"
+                                style="font-size: 0.75rem; border-radius: 4px;"
+                                @onclick='() => watchlistTab = "debtors"'>
+                            Top Debtors @(debtorCount > 0 ? $"({debtorCount})" : "")
+                        </button>
+                        <button type="button" 
+                                class="btn btn-sm py-1 px-2.5 border-0 @(watchlistTab == "expenses" ? "btn-primary shadow-xs fw-semibold" : "btn-light text-secondary")"
+                                style="font-size: 0.75rem; border-radius: 4px;"
+                                @onclick='() => watchlistTab = "expenses"'>
+                            Expenses @(todayExpensesCount > 0 ? $"({todayExpensesCount})" : "")
+                        </button>
+                    </div>
+
+                    @if (watchlistTab == "debtors")
+                    {
+                        <a href="/customers" class="text-decoration-none small text-danger fw-semibold" style="font-size: 0.75rem;">
+                            All Ledgers →
+                        </a>
+                    }
+                    else
+                    {
+                        <a href="/expenses" class="text-decoration-none small text-danger fw-semibold" style="font-size: 0.75rem;">
+                            All Expenses →
+                        </a>
+                    }
+                </div>
+
+                <div class="card-body p-0">
+                    @* Tab 1: Top Debtors *@
+                    @if (watchlistTab == "debtors")
+                    {
+                        @if (topDebtors.Any())
+                        {
+                            <div class="list-group list-group-flush small">
+                                @foreach (var d in topDebtors)
+                                {
+                                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
+                                        <div>
+                                            <div class="fw-semibold text-dark">@d.Customer.Name</div>
+                                            <div class="text-muted" style="font-size: 0.70rem;">
+                                                @if (!string.IsNullOrWhiteSpace(d.Customer.Area))
+                                                {
+                                                    <span class="badge bg-light text-secondary border me-1">@d.Customer.Area</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(d.Customer.Phone))
+                                                {
+                                                    <span><i class="bi bi-telephone me-0.5"></i>@d.Customer.Phone</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="text-end">
+                                            <div class="fw-bold text-danger font-monospace" style="font-size: 0.85rem;">Rs. @d.Balance.ToString("N0")</div>
+                                            <a href="/customers/@d.Customer.Id/khata" class="text-decoration-none text-primary fw-semibold" style="font-size: 0.70rem;">
+                                                Khata Statement →
+                                            </a>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="p-4 text-center text-muted">
+                                <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
+                                <span class="small fw-semibold text-dark">All customer accounts clear</span>
+                                <div class="text-secondary small mt-0.5">No outstanding market receivables.</div>
+                            </div>
+                        }
+                    }
+                    else if (watchlistTab == "expenses")
+                    {
+                        <div class="p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem;">Today's Shop Outflow</span>
+                                <span class="fs-5 fw-bold font-monospace text-danger">Rs. @todayExpensesTotal.ToString("N0")</span>
+                            </div>
+                            @if (todayExpensesList.Any())
+                            {
+                                <div class="list-group list-group-flush border-top border-bottom my-2 small">
+                                    @foreach (var exp in todayExpensesList.Take(5))
+                                    {
+                                        <div class="list-group-item px-0 py-1.5 d-flex justify-content-between align-items-center">
+                                            <div>
+                                                <span class="badge bg-light text-secondary border me-1">@exp.Category</span>
+                                                <span class="text-dark fw-semibold">@(string.IsNullOrWhiteSpace(exp.Notes) ? (!string.IsNullOrWhiteSpace(exp.PaidTo) ? exp.PaidTo : exp.Category) : exp.Notes)</span>
+                                                <div class="text-muted" style="font-size: 0.68rem;">@exp.Date.ToString("hh:mm tt")</div>
+                                            </div>
+                                            <span class="font-monospace fw-bold text-danger small">Rs. @exp.Amount.ToString("N0")</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="py-3 text-center text-muted small">
+                                    <i class="bi bi-check-circle text-success fs-4 d-block mb-1"></i>
+                                    No operational expenses recorded yet today.
+                                </div>
+                            }
+                            <div class="d-flex justify-content-between align-items-center pt-2">
+                                <span class="text-muted small" style="font-size: 0.72rem;">@todayExpensesCount entries today</span>
+                                <span class="text-muted small font-monospace" style="font-size: 0.72rem;">Total: Rs. @todayExpensesTotal.ToString("N0")</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private string watchlistTab = "debtors";
+
+    public enum SalesPeriod
+    {
+        Daily,
+        Weekly,
+        Monthly,
+        Yearly
+    }
+
+    private SalesPeriod selectedPeriod = SalesPeriod.Monthly;
+
+    private class PeriodSalesData
+    {
+        public decimal NetSales { get; set; }
+        public int Invoices { get; set; }
+        public decimal CartonsSold { get; set; }
+        public decimal NetProfit { get; set; }
+    }
+
+    private Dictionary<SalesPeriod, PeriodSalesData> periodSales = new()
+    {
+        [SalesPeriod.Daily] = new(),
+        [SalesPeriod.Weekly] = new(),
+        [SalesPeriod.Monthly] = new(),
+        [SalesPeriod.Yearly] = new()
+    };
+
+    private decimal currentNetSales => periodSales.TryGetValue(selectedPeriod, out var d) ? d.NetSales : 0m;
+    private int currentInvoiceCount => periodSales.TryGetValue(selectedPeriod, out var d) ? d.Invoices : 0;
+    private decimal currentCartonsSold => periodSales.TryGetValue(selectedPeriod, out var d) ? d.CartonsSold : 0m;
+    private decimal currentNetProfit => periodSales.TryGetValue(selectedPeriod, out var d) ? d.NetProfit : 0m;
+
+    private decimal todayNetSales => periodSales.TryGetValue(SalesPeriod.Daily, out var d) ? d.NetSales : 0m;
+    private int todayInvoiceCount => periodSales.TryGetValue(SalesPeriod.Daily, out var d) ? d.Invoices : 0;
+    private decimal todayCartonsSold => periodSales.TryGetValue(SalesPeriod.Daily, out var d) ? d.CartonsSold : 0m;
+    private decimal netCashflowToday => totalCashInToday - todayExpensesTotal;
+
+    private void SetPeriod(SalesPeriod period)
+    {
+        selectedPeriod = period;
+    }
+
+    private class SalesItemSummary
+    {
+        public int ProductId { get; set; }
+        public int QuantityPieces { get; set; }
+    }
+
+    private class InvoiceDashboardSummary
+    {
+        public int Id { get; set; }
+        public int CustomerId { get; set; }
+        public DateTime Date { get; set; }
+        public decimal Total { get; set; }
+        public decimal AmountPaid { get; set; }
+        public List<SalesItemSummary> Items { get; set; } = new();
+    }
+
+    private class ReturnDashboardSummary
+    {
+        public int CustomerId { get; set; }
+        public DateTime Date { get; set; }
+        public decimal TotalAmount { get; set; }
+        public decimal CreditReductionAmount { get; set; }
+    }
+
+    public class DashboardReorderItem
+    {
+        public Product Product { get; set; } = default!;
+        public int DeficitPieces => Math.Max(0, Product.LowStockThreshold - Product.StockPieces);
+        public int SuggestedCartons
+        {
+            get
+            {
+                var ppc = Product.PiecesPerCarton > 0 ? Product.PiecesPerCarton : 1;
+                return Math.Max(1, (int)Math.Ceiling((double)DeficitPieces / ppc));
+            }
+        }
+        public decimal UnitCost => Product.LastPurchaseCost > 0 ? Product.LastPurchaseCost : (Product.DefaultPrice * 0.8m);
+        public decimal EstimatedCost => SuggestedCartons * (Product.PiecesPerCarton > 0 ? Product.PiecesPerCarton : 1) * UnitCost;
+        public int RecentSoldPieces { get; set; }
+    }
+
+    private class TopDebtor
+    {
+        public Customer Customer { get; set; } = default!;
+        public decimal Balance { get; set; }
+    }
+
+    private int productCount;
+    private int customerCount;
+    private int vendorCount;
+    private int lowStockCount;
+    private decimal totalCustomerReceivables;
+    private int debtorCount;
+    private decimal totalSupplierPayables;
+    private int payableVendorCount;
+    private decimal totalStockValueAtCost;
+    private decimal todayExpensesTotal;
+    private int todayExpensesCount;
+    private decimal todayInvoiceCash;
+    private decimal todayCustomerPayments;
+    private decimal totalCashInToday => todayInvoiceCash + todayCustomerPayments;
+    private decimal todayNetProfit;
+    private decimal totalInwardPurchases;
+
+    private List<Invoice> recentInvoices = new();
+    private List<DashboardReorderItem> activeReorderProducts = new();
+    private List<Product> lowStockProducts = new();
+    private List<TopDebtor> topDebtors = new();
+    private List<Expense> todayExpensesList = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDashboardDataAsync();
+    }
+
+    private async Task LoadDashboardDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            // 1. Basic Catalog Counts
+            productCount = await db.Products.CountAsync();
+            customerCount = await db.Customers.CountAsync();
+            vendorCount = await db.Vendors.CountAsync();
+
+            // 2. Products & Stock Valuations
+            var products = await db.Products.ToListAsync();
+            totalStockValueAtCost = products.Sum(p => Math.Max(0, p.StockPieces) * Math.Max(0m, p.LastPurchaseCost));
+
+            var today = DateTime.Today;
+            var velocityStart = today.AddDays(-60);
+
+            // Velocity query: items sold in the last 60 days
+            var recentSoldLines = await db.InvoiceItems
+                .Where(ii => ii.Invoice != null && ii.Invoice.Date >= velocityStart)
+                .Select(ii => new { ii.ProductId, ii.QuantityPieces })
+                .ToListAsync();
+
+            var salesVelocity = recentSoldLines
+                .GroupBy(ii => ii.ProductId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.QuantityPieces));
+
+            // Only active fast-moving products below threshold
+            activeReorderProducts = products
+                .Where(p => p.LowStockThreshold > 0 && p.StockPieces <= p.LowStockThreshold)
+                .Where(p => salesVelocity.ContainsKey(p.Id) && salesVelocity[p.Id] > 0)
+                .Select(p => new DashboardReorderItem
+                {
+                    Product = p,
+                    RecentSoldPieces = salesVelocity[p.Id]
+                })
+                .OrderBy(x => x.Product.StockPieces)
+                .Take(5)
+                .ToList();
+
+            lowStockCount = activeReorderProducts.Count;
+            lowStockProducts = activeReorderProducts.Select(r => r.Product).ToList();
+
+            // 3. Invoices & Sales Metrics
+            recentInvoices = await db.Invoices
+                .Include(i => i.Customer)
+                .Include(i => i.Items)
+                    .ThenInclude(it => it.Product)
+                .OrderByDescending(i => i.Date)
+                .Take(6)
+                .ToListAsync();
+
+            var allInvoices = await db.Invoices
+                .Select(i => new InvoiceDashboardSummary
+                {
+                    Id = i.Id,
+                    CustomerId = i.CustomerId,
+                    Date = i.Date,
+                    Total = i.Total,
+                    AmountPaid = i.AmountPaid,
+                    Items = i.Items.Select(it => new SalesItemSummary { ProductId = it.ProductId, QuantityPieces = it.QuantityPieces }).ToList()
+                })
+                .ToListAsync();
+
+            var allReturns = await db.SalesReturns
+                .Select(r => new ReturnDashboardSummary
+                {
+                    CustomerId = r.CustomerId,
+                    Date = r.Date,
+                    TotalAmount = r.TotalAmount,
+                    CreditReductionAmount = r.CreditReductionAmount
+                })
+                .ToListAsync();
+
+            var prodCartonMap = products.ToDictionary(p => p.Id, p => p.PiecesPerCarton > 0 ? p.PiecesPerCarton : 1);
+            var prodCostMap = products.ToDictionary(p => p.Id, p => p.LastPurchaseCost > 0 ? p.LastPurchaseCost : p.DefaultPrice * 0.8m);
+
+            var allExpenses = await db.Expenses.ToListAsync();
+            todayExpensesList = allExpenses
+                .Where(e => e.Date >= today && e.Date < today.AddDays(1))
+                .OrderByDescending(e => e.Date)
+                .ToList();
+            todayExpensesTotal = todayExpensesList.Sum(e => e.Amount);
+            todayExpensesCount = todayExpensesList.Count;
+
+            var diff = (7 + (int)today.DayOfWeek - (int)DayOfWeek.Monday) % 7;
+            var startOfWeek = today.AddDays(-diff);
+            var startOfMonth = new DateTime(today.Year, today.Month, 1);
+            var startOfYear = new DateTime(today.Year, 1, 1);
+
+            ComputePeriodMetrics(SalesPeriod.Daily, today, allInvoices, allReturns, prodCartonMap, prodCostMap, allExpenses);
+            ComputePeriodMetrics(SalesPeriod.Weekly, startOfWeek, allInvoices, allReturns, prodCartonMap, prodCostMap, allExpenses);
+            ComputePeriodMetrics(SalesPeriod.Monthly, startOfMonth, allInvoices, allReturns, prodCartonMap, prodCostMap, allExpenses);
+            ComputePeriodMetrics(SalesPeriod.Yearly, startOfYear, allInvoices, allReturns, prodCartonMap, prodCostMap, allExpenses);
+
+            todayNetProfit = periodSales[SalesPeriod.Daily].NetProfit;
+
+            // 4. Counter Cashflow Today
+            var todayInvoicesList = allInvoices.Where(i => i.Date >= today && i.Date < today.AddDays(1)).ToList();
+            todayInvoiceCash = todayInvoicesList.Sum(i => i.AmountPaid);
+
+            var todayPaymentsList = await db.CustomerPayments
+                .Where(p => p.Date >= today && p.Date < today.AddDays(1))
+                .Select(p => p.Amount)
+                .ToListAsync();
+            todayCustomerPayments = todayPaymentsList.Sum();
+
+            // 5. Customer Ledger Balances (Customer Receivables)
+            var customers = await db.Customers.ToListAsync();
+            var allCustomerPayments = await db.CustomerPayments.Select(p => new { p.CustomerId, p.Amount }).ToListAsync();
+
+            var invByCust = allInvoices.GroupBy(i => i.CustomerId).ToDictionary(g => g.Key, g => g.ToList());
+            var payByCust = allCustomerPayments.GroupBy(p => p.CustomerId).ToDictionary(g => g.Key, g => g.ToList());
+            var retByCust = allReturns.GroupBy(r => r.CustomerId).ToDictionary(g => g.Key, g => g.ToList());
+
+            totalCustomerReceivables = 0m;
+            topDebtors.Clear();
+
+            foreach (var c in customers)
+            {
+                var invs = invByCust.GetValueOrDefault(c.Id) ?? new();
+                var pays = payByCust.GetValueOrDefault(c.Id) ?? new();
+                var rets = retByCust.GetValueOrDefault(c.Id) ?? new();
+
+                var tot = invs.Sum(i => i.Total);
+                var paid = invs.Sum(i => i.AmountPaid) + pays.Sum(p => p.Amount);
+                var credited = rets.Sum(r => r.CreditReductionAmount);
+                var bal = Math.Max(0m, c.StartingBalance + tot - paid - credited);
+
+                if (bal > 0)
+                {
+                    totalCustomerReceivables += bal;
+                    topDebtors.Add(new TopDebtor { Customer = c, Balance = bal });
+                }
+            }
+            debtorCount = topDebtors.Count;
+            topDebtors = topDebtors.OrderByDescending(d => d.Balance).Take(5).ToList();
+
+            // 6. Vendor Payables (Supplier Payables)
+            var vendors = await db.Vendors.ToListAsync();
+            var allBills = await db.PurchaseBills.Select(b => new { b.VendorId, b.Total, b.AmountPaid }).ToListAsync();
+            var allVendorPayments = await db.VendorPayments.Select(p => new { p.VendorId, p.Amount }).ToListAsync();
+            var allPurchaseReturns = await db.PurchaseReturns.Select(r => new { r.VendorId, r.DebitReductionAmount }).ToListAsync();
+
+            totalInwardPurchases = allBills.Sum(b => b.Total);
+
+            var billsByVend = allBills.GroupBy(b => b.VendorId).ToDictionary(g => g.Key, g => g.ToList());
+            var payByVend = allVendorPayments.GroupBy(p => p.VendorId).ToDictionary(g => g.Key, g => g.ToList());
+            var retByVend = allPurchaseReturns.GroupBy(r => r.VendorId).ToDictionary(g => g.Key, g => g.ToList());
+
+            totalSupplierPayables = 0m;
+            payableVendorCount = 0;
+
+            foreach (var v in vendors)
+            {
+                var bList = billsByVend.GetValueOrDefault(v.Id) ?? new();
+                var pList = payByVend.GetValueOrDefault(v.Id) ?? new();
+                var rList = retByVend.GetValueOrDefault(v.Id) ?? new();
+
+                var tot = bList.Sum(b => b.Total);
+                var paid = bList.Sum(b => b.AmountPaid) + pList.Sum(p => p.Amount);
+                var debited = rList.Sum(r => r.DebitReductionAmount);
+                var bal = v.StartingBalance + tot - paid - debited;
+
+                if (bal > 0)
+                {
+                    totalSupplierPayables += bal;
+                    payableVendorCount++;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading dashboard: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ComputePeriodMetrics(
+        SalesPeriod period, 
+        DateTime startDate, 
+        List<InvoiceDashboardSummary> invoices, 
+        List<ReturnDashboardSummary> returns, 
+        Dictionary<int, int> prodCartonMap,
+        Dictionary<int, decimal> prodCostMap,
+        List<Expense> expenses)
+    {
+        var pInvoices = invoices.Where(i => i.Date >= startDate).ToList();
+        var pReturns = returns.Where(r => r.Date >= startDate).ToList();
+        var pExpenses = expenses.Where(e => e.Date >= startDate).ToList();
+
+        var gross = pInvoices.Sum(i => i.Total);
+        var credits = pReturns.Sum(r => r.TotalAmount);
+        var net = Math.Max(0m, gross - credits);
+        var invCount = pInvoices.Count;
+
+        decimal cartons = 0m;
+        decimal cogs = 0m;
+        foreach (var inv in pInvoices)
+        {
+            foreach (var item in inv.Items)
+            {
+                var pcsPerCtn = prodCartonMap.GetValueOrDefault(item.ProductId, 1);
+                cartons += pcsPerCtn > 0 ? (decimal)item.QuantityPieces / pcsPerCtn : 0m;
+                cogs += item.QuantityPieces * prodCostMap.GetValueOrDefault(item.ProductId, 0m);
+            }
+        }
+
+        var expensesTotal = pExpenses.Sum(e => e.Amount);
+        var grossProfit = net - cogs;
+        var netProfit = grossProfit - expensesTotal;
+
+        periodSales[period] = new PeriodSalesData
+        {
+            NetSales = net,
+            Invoices = invCount,
+            CartonsSold = cartons,
+            NetProfit = netProfit
+        };
+    }
+}

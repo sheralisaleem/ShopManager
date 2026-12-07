@@ -1,0 +1,283 @@
+@page "/customers/new"
+@page "/customers/edit/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2 class="fw-bold mb-0">
+                    <i class="bi @(IsEdit ? "bi-person-gear" : "bi-person-plus") me-2 text-primary"></i>
+                    @(IsEdit ? "Edit Customer" : "New Customer")
+                </h2>
+            </div>
+            <a href="/customers" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i> Back to Customers
+            </a>
+        </div>
+
+        @if (errorMessage != null)
+        {
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <div class="text-muted mt-2">Loading customer details...</div>
+            </div>
+        }
+        else
+        {
+            <div class="card shadow-sm border-0">
+                <div class="card-body p-4">
+                    <EditForm Model="customer" OnValidSubmit="SaveCustomerAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="alert alert-danger" />
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Customer / Shop Name <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control form-control-lg" placeholder="e.g. Al-Madina Cash & Carry / Tariq General Store"
+                                   @bind="customer.Name" required />
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Phone Number</label>
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="bi bi-telephone"></i></span>
+                                    <input type="tel" class="form-control" placeholder="e.g. 0300-1234567"
+                                           @bind="customer.Phone" />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Area / Market</label>
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="bi bi-pin-map"></i></span>
+                                    <select class="form-select" value="@selectedAreaChoice" @onchange="OnAreaChoiceChanged">
+                                        <option value="">-- Select Area (Optional) --</option>
+                                        @foreach (var a in availableAreas)
+                                        {
+                                            <option value="@a">@a</option>
+                                        }
+                                        <option value="__NEW__">+ Add new Area...</option>
+                                    </select>
+                                </div>
+                                @if (isCreatingNewArea)
+                                {
+                                    <div class="mt-2">
+                                        <div class="input-group input-group-sm">
+                                            <span class="input-group-text bg-primary-subtle text-primary fw-semibold">New Area:</span>
+                                            <input type="text" class="form-control" placeholder="Enter new area or market name..."
+                                                   @bind="newAreaName" @bind:event="oninput" autofocus />
+                                            <button class="btn btn-outline-secondary" type="button" @onclick="CancelNewArea">
+                                                <i class="bi bi-x-lg"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Address / Location</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                                <textarea class="form-control" rows="2" placeholder="e.g. Shop # 14, Main Market, Lahore"
+                                          @bind="customer.Address"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label fw-semibold">Starting Balance / Previous Credit (Rs.)</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light fw-bold">Rs.</span>
+                                <input type="number" step="1" min="0" class="form-control font-monospace"
+                                       placeholder="0" @bind="customer.StartingBalance" />
+                            </div>
+                            <div class="form-text">
+                                Opening unpaid balance from previous ledger records before using this software (defaults to Rs. 0).
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end gap-2 pt-3 border-top">
+                            <a href="/customers" class="btn btn-outline-secondary px-4">Cancel</a>
+                            <button type="submit" class="btn btn-primary px-4" disabled="@isSaving">
+                                @if (isSaving)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                    <span>Saving...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-check-lg me-1"></i>
+                                    <span>@(IsEdit ? "Save Changes" : "Register Customer")</span>
+                                }
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+    private Customer customer = new();
+    private List<string> availableAreas = new();
+    private string selectedAreaChoice = string.Empty;
+    private string newAreaName = string.Empty;
+    private bool isCreatingNewArea = false;
+    private bool isLoading = false;
+    private bool isSaving = false;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            availableAreas = await db.Customers
+                .Where(c => !string.IsNullOrWhiteSpace(c.Area))
+                .Select(c => c.Area!.Trim())
+                .Distinct()
+                .OrderBy(a => a)
+                .ToListAsync();
+
+            if (IsEdit)
+            {
+                var existing = await db.Customers.FindAsync(Id!.Value);
+                if (existing != null)
+                {
+                    customer = existing;
+                    if (!string.IsNullOrWhiteSpace(customer.Area))
+                    {
+                        selectedAreaChoice = customer.Area;
+                        if (!availableAreas.Contains(customer.Area, StringComparer.OrdinalIgnoreCase))
+                        {
+                            availableAreas.Add(customer.Area);
+                            availableAreas.Sort();
+                        }
+                    }
+                }
+                else
+                {
+                    errorMessage = $"Customer with ID {Id} was not found.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading customer details: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnAreaChoiceChanged(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString() ?? "";
+        selectedAreaChoice = val;
+        if (val == "__NEW__")
+        {
+            isCreatingNewArea = true;
+            newAreaName = "";
+        }
+        else
+        {
+            isCreatingNewArea = false;
+            customer.Area = string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+    }
+
+    private void CancelNewArea()
+    {
+        isCreatingNewArea = false;
+        selectedAreaChoice = "";
+        newAreaName = "";
+        customer.Area = null;
+    }
+
+    private async Task SaveCustomerAsync()
+    {
+        if (string.IsNullOrWhiteSpace(customer.Name))
+        {
+            errorMessage = "Customer Name is required.";
+            return;
+        }
+
+        string? areaToSave;
+        if (isCreatingNewArea)
+        {
+            if (string.IsNullOrWhiteSpace(newAreaName))
+            {
+                errorMessage = "Please enter a name for the new area, or cancel.";
+                return;
+            }
+            areaToSave = newAreaName.Trim();
+        }
+        else
+        {
+            areaToSave = string.IsNullOrWhiteSpace(selectedAreaChoice) ? null : selectedAreaChoice.Trim();
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            if (IsEdit)
+            {
+                var existing = await db.Customers.FindAsync(customer.Id);
+                if (existing == null)
+                {
+                    errorMessage = "Customer record was not found.";
+                    return;
+                }
+
+                existing.Name = customer.Name.Trim();
+                existing.Phone = string.IsNullOrWhiteSpace(customer.Phone) ? null : customer.Phone.Trim();
+                existing.Area = areaToSave;
+                existing.Address = string.IsNullOrWhiteSpace(customer.Address) ? null : customer.Address.Trim();
+                existing.StartingBalance = Math.Max(0m, customer.StartingBalance);
+
+                await db.SaveChangesAsync();
+            }
+            else
+            {
+                customer.Name = customer.Name.Trim();
+                customer.Phone = string.IsNullOrWhiteSpace(customer.Phone) ? null : customer.Phone.Trim();
+                customer.Area = areaToSave;
+                customer.Address = string.IsNullOrWhiteSpace(customer.Address) ? null : customer.Address.Trim();
+                customer.StartingBalance = Math.Max(0m, customer.StartingBalance);
+
+                db.Customers.Add(customer);
+                await db.SaveChangesAsync();
+            }
+
+            Navigation.NavigateTo("/customers");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to save customer: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}
+

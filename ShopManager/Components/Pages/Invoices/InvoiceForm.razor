@@ -1,0 +1,1348 @@
+@page "/invoices/new"
+@page "/invoices/edit/{Id:int}"
+@page "/pos"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+
+@if (showCustomerDropdown || lineItems.Any(i => i.IsOpen))
+{
+    <div class="position-fixed top-0 start-0 w-100 h-100" style="z-index: 1040; background: transparent;" @onclick="CloseAllDropdowns"></div>
+}
+
+<div tabindex="0" @onkeydown="HandleGlobalPosKeyDown" style="outline: none;">
+<div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+    <div class="d-flex align-items-center gap-2">
+        <img src="/images/logo-emblem.png" alt="Logo" class="rounded border bg-white p-0" style="height: 28px; width: 28px; object-fit: contain;" />
+        <h5 class="fw-bold mb-0 text-dark">
+            <i class="bi @(IsEdit ? "bi-pencil-square" : "bi-calculator") me-1 text-primary"></i>
+            @(IsEdit ? $"Edit Invoice #INV-{Id:D5}" : "Smart POS Terminal")
+        </h5>
+        @if (IsEdit)
+        {
+            <span class="badge bg-warning text-dark small">EDIT MODE</span>
+        }
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-1">
+            <span class="text-secondary small fw-semibold text-nowrap"><i class="bi bi-calendar3 me-1"></i>Date:</span>
+            <input type="date" class="form-control form-control-sm py-1" style="width: 135px;" @bind="invoiceDate" />
+        </div>
+        <a href="/invoices" class="btn btn-sm btn-outline-secondary py-1 px-2">
+            <i class="bi bi-arrow-left me-1"></i> All Invoices
+        </a>
+        @if (IsEdit)
+        {
+            <a href="/invoices/@Id" class="btn btn-sm btn-outline-primary py-1 px-2">
+                <i class="bi bi-eye me-1"></i> View Receipt
+            </a>
+        }
+    </div>
+</div>
+
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger alert-dismissible py-1 px-3 mb-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+        <button type="button" class="btn-close py-2" @onclick="() => errorMessage = null"></button>
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="text-center py-4">
+        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+        <div class="text-muted small mt-1">Loading catalog & customer data...</div>
+    </div>
+}
+else
+{
+    <!-- Compact Customer Bar -->
+    <div class="card shadow-sm border-0 mb-2 bg-light">
+        <div class="card-body p-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 320px;">
+                <span class="fw-bold small text-secondary text-nowrap">
+                    <i class="bi bi-person-fill text-primary"></i> Customer:
+                </span>
+                @if (selectedCustomer == null)
+                {
+                    <div class="position-relative flex-grow-1" style="max-width: 480px;">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white px-2"><i class="bi bi-search text-primary small"></i></span>
+                            <input id="customer-search-input" type="text" class="form-control form-control-sm"
+                                   placeholder="Type customer name, area, or phone... (Enter to select)"
+                                   value="@customerSearchText"
+                                   @oninput="OnCustomerSearchInput"
+                                   @onkeydown="OnCustomerKeyDown"
+                                   @onfocus="() => showCustomerDropdown = true"
+                                   @onclick="() => showCustomerDropdown = true" />
+                            @if (!string.IsNullOrWhiteSpace(customerSearchText))
+                            {
+                                <button class="btn btn-outline-secondary py-0 px-2" type="button" @onclick="ClearCustomerSearch">
+                                    <i class="bi bi-x"></i>
+                                </button>
+                            }
+                        </div>
+                        @if (showCustomerDropdown)
+                        {
+                            var matches = FilteredCustomers.ToList();
+                            <div class="position-absolute shadow-lg rounded border bg-white mt-1" 
+                                 style="top: 100%; left: 0; width: 100%; max-height: 240px; overflow-y: auto; z-index: 1055;">
+                                @if (matches.Any())
+                                {
+                                    <div class="list-group list-group-flush small">
+                                        @for (int cIdx = 0; cIdx < matches.Count; cIdx++)
+                                        {
+                                            var c = matches[cIdx];
+                                            var isHighlighted = (cIdx == customerHighlightedIndex);
+                                            <button id="@($"cust-opt-{cIdx}")"
+                                                    type="button" 
+                                                    class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 border-bottom @(isHighlighted ? "active bg-primary text-white" : "")"
+                                                    @onclick="() => SelectCustomer(c)"
+                                                    @onmousemove="() => customerHighlightedIndex = cIdx">
+                                                <div>
+                                                    <span class="fw-bold @(isHighlighted ? "text-white" : "text-dark")">@c.Name</span>
+                                                    @if (!string.IsNullOrWhiteSpace(c.Area))
+                                                    {
+                                                        <span class="badge @(isHighlighted ? "bg-light text-primary" : "bg-primary-subtle text-primary border border-primary-subtle") ms-2">
+                                                            <i class="bi bi-pin-map me-1"></i>@c.Area
+                                                        </span>
+                                                    }
+                                                </div>
+                                                <div class="@(isHighlighted ? "text-white-50" : "text-muted") small">
+                                                    @(c.Phone ?? "")
+                                                </div>
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="p-2 text-center text-muted small">
+                                        No customer matching "<strong>@customerSearchText</strong>"
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex align-items-center gap-2 bg-white px-2 py-1 rounded border">
+                        <i class="bi bi-person-check-fill text-success"></i>
+                        <span class="fw-bold text-dark small">@selectedCustomer.Name</span>
+                        @if (!string.IsNullOrWhiteSpace(selectedCustomer.Area))
+                        {
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.72rem;">
+                                <i class="bi bi-pin-map me-1"></i>@selectedCustomer.Area
+                            </span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(selectedCustomer.Phone))
+                        {
+                            <span class="text-muted small" style="font-size: 0.72rem;"><i class="bi bi-telephone me-1"></i>@selectedCustomer.Phone</span>
+                        }
+                        <button id="btn-change-customer" type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 ms-1" @onclick="ClearCustomer" title="Change Customer">
+                            <i class="bi bi-arrow-repeat me-1"></i> Change
+                        </button>
+                    </div>
+                }
+                <a href="/customers/new" target="_blank" class="btn btn-xs btn-outline-primary py-1 px-2 text-nowrap" style="font-size: 0.75rem;">
+                    <i class="bi bi-plus-lg me-1"></i> New
+                </a>
+            </div>
+
+            <!-- Ledger Alert pill -->
+            @if (selectedCustomer != null)
+            {
+                <div>
+                    @if (customerLedgerBalance > 0)
+                    {
+                        <span class="badge bg-danger-subtle text-danger border border-danger px-2 py-1 fs-6">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>Previous Balance: Rs. @customerLedgerBalance.ToString("N2")
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 small">
+                            <i class="bi bi-check-circle-fill me-1"></i>Balance Clear (Rs. 0)
+                        </span>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Main Grid: Sale Items + Payment Summary -->
+    <div class="row g-2">
+        <!-- Left: Sale Items Table -->
+        <div class="col-lg-8 col-xl-8">
+            <div class="card shadow-sm border-0" style="overflow: visible;">
+                <div class="card-header bg-white py-1 px-3 fw-bold border-bottom d-flex justify-content-between align-items-center small">
+                    <span class="text-secondary"><i class="bi bi-cart3 me-1 text-primary"></i> Sale Items (@lineItems.Count(i => i.ProductId > 0))</span>
+                    <button type="button" class="btn btn-xs btn-primary py-1 px-2 d-flex align-items-center gap-1" @onclick="AddLineItemAndFocusAsync">
+                        <i class="bi bi-plus-lg"></i>
+                        <span>Add Blank Row</span>
+                        <span class="badge bg-white text-dark ms-1" style="font-size: 0.62rem;">+ Row</span>
+                    </button>
+                </div>
+                <div class="card-body p-0" style="overflow: visible;">
+                    <table class="table table-sm table-bordered align-middle mb-0" style="overflow: visible;">
+                        <thead class="table-light small text-uppercase" style="font-size: 0.72rem;">
+                            <tr>
+                                <th style="width: 38%;">Product</th>
+                                <th style="width: 13%;" class="text-center">Cartons</th>
+                                <th style="width: 13%;" class="text-center">Pieces</th>
+                                <th style="width: 16%;" class="text-end">Rate (Rs)</th>
+                                <th style="width: 15%;" class="text-end">Total (Rs)</th>
+                                <th style="width: 5%;" class="text-center"></th>
+                            </tr>
+                        </thead>
+                        <tbody style="overflow: visible;">
+                            @for (int i = 0; i < lineItems.Count; i++)
+                            {
+                                var item = lineItems[i];
+                                var index = i;
+                                var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
+                                <tr style="overflow: visible;">
+                                    <td style="position: relative; overflow: visible;">
+                                        @if (item.ProductId > 0 && prod != null)
+                                        {
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <span class="fw-bold text-dark small">@prod.Name</span>
+                                                    <span class="badge bg-light text-secondary border ms-1" style="font-size: 0.68rem;">@prod.PiecesPerCarton pcs/ctn</span>
+                                                </div>
+                                                <button id="@($"btn-reset-prod-{index}")" type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0 ms-1"
+                                                        @onclick="() => ResetItemProduct(item)" title="Change product">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+                                            </div>
+                                            <div class="d-flex justify-content-between text-muted" style="font-size: 0.68rem;">
+                                                <span>Stock: <strong>@UnitFormatter.FormatStock(prod.StockPieces, prod.PiecesPerCarton)</strong></span>
+                                                <span>Cost: Rs. @prod.LastPurchaseCost.ToString("N0")</span>
+                                            </div>
+                                            @if (item.TotalPieces > prod.StockPieces && !IsEdit)
+                                            {
+                                                <div class="text-danger" style="font-size: 0.68rem;">
+                                                    <i class="bi bi-exclamation-circle me-1"></i>Exceeds stock (@prod.StockPieces pcs)
+                                                </div>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <div class="position-relative" style="overflow: visible;">
+                                                <div class="input-group input-group-sm">
+                                                    <span class="input-group-text bg-white px-2"><i class="bi bi-search text-muted small"></i></span>
+                                                    <input id="@($"product-input-{index}")" type="text" class="form-control form-control-sm"
+                                                           placeholder="Type product name/SKU/category..."
+                                                           value="@item.SearchText"
+                                                           @oninput="(e) => OnProductSearchInput(index, e.Value?.ToString())"
+                                                           @onkeydown="(e) => OnProductKeyDown(index, e)"
+                                                           @onfocus="() => item.IsOpen = true"
+                                                           @onclick="() => item.IsOpen = true" />
+                                                </div>
+
+                                                @if (item.IsOpen)
+                                                {
+                                                    var matches = GetMatchingProducts(item.SearchText).ToList();
+                                                    <div class="position-absolute shadow-lg rounded border bg-white mt-1"
+                                                         style="top: 100%; left: 0; min-width: 360px; max-width: 480px; max-height: 240px; overflow-y: auto; z-index: 1055;">
+                                                        @if (matches.Any())
+                                                        {
+                                                            <div class="list-group list-group-flush small">
+                                                                @for (int pIdx = 0; pIdx < matches.Count; pIdx++)
+                                                                {
+                                                                    var p = matches[pIdx];
+                                                                    var isHighlighted = (pIdx == item.HighlightedIndex);
+                                                                    <button id="@($"prod-opt-{index}-{pIdx}")"
+                                                                            type="button" 
+                                                                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 border-bottom @(isHighlighted ? "active bg-primary text-white" : "")"
+                                                                            @onclick="() => SelectProductForLine(index, p)"
+                                                                            @onmousemove="() => item.HighlightedIndex = pIdx">
+                                                                        <div class="text-start">
+                                                                            <div class="fw-bold @(isHighlighted ? "text-white" : "text-dark")">@p.Name</div>
+                                                                            <div class="@(isHighlighted ? "text-white-50" : "text-muted")" style="font-size: 0.72rem;">
+                                                                                <span class="badge @(isHighlighted ? "bg-light text-primary" : "bg-secondary-subtle text-secondary") me-1">@p.Category</span>
+                                                                                @p.PiecesPerCarton pcs/ctn @(!string.IsNullOrWhiteSpace(p.Sku) ? $"• {p.Sku}" : "")
+                                                                            </div>
+                                                                        </div>
+                                                                        <div class="text-end ms-2 text-nowrap">
+                                                                            <div class="fw-bold @(isHighlighted ? "text-white" : "text-primary")">Rs. @p.DefaultPrice.ToString("N0")</div>
+                                                                            <div class="@(isHighlighted ? "text-white-50" : "text-muted")" style="font-size: 0.72rem;">Stock: @p.StockPieces pcs</div>
+                                                                        </div>
+                                                                    </button>
+                                                                }
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="p-3 text-center text-muted small">
+                                                                <i class="bi bi-search me-1"></i> No products matching "<strong>@item.SearchText</strong>"
+                                                            </div>
+                                                        }
+                                                    </div>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        <input id="@($"cartons-input-{index}")" type="number" min="0" class="form-control form-control-sm text-center py-1"
+                                               @bind="item.Cartons" @bind:event="oninput"
+                                               @bind:after="() => RecalculateItem(item, prod)"
+                                               @onkeydown="(e) => OnCartonsKeyDown(index, e)" />
+                                        @if (prod != null && prod.PiecesPerCarton > 1)
+                                        {
+                                            <div class="text-muted" style="font-size: 0.68rem;">
+                                                @(item.Cartons * prod.PiecesPerCarton) pcs
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        <input id="@($"pieces-input-{index}")" type="number" min="0" class="form-control form-control-sm text-center py-1"
+                                               @bind="item.LoosePieces" @bind:event="oninput"
+                                               @bind:after="() => RecalculateItem(item, prod)"
+                                               @onkeydown="(e) => OnPiecesKeyDown(index, e)" />
+                                        <div class="text-muted" style="font-size: 0.68rem;">
+                                            Total: <strong>@item.TotalPieces</strong> pcs
+                                        </div>
+                                    </td>
+                                    <td class="text-end">
+                                        <input id="@($"rate-input-{index}")" type="number" step="0.5" min="0" class="form-control form-control-sm text-end py-1"
+                                               @bind="item.UnitPrice" @bind:event="oninput"
+                                               @bind:after="RecalculateTotals"
+                                               @onkeydown="(e) => OnRateKeyDown(index, e)" />
+                                        @if (prod != null && item.UnitPrice < prod.LastPurchaseCost && item.UnitPrice > 0)
+                                        {
+                                            <div class="text-warning small text-end" style="font-size: 0.65rem;">
+                                                Below cost
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="text-end fw-bold small text-nowrap">
+                                        Rs. @item.LineTotal.ToString("N2")
+                                    </td>
+                                    <td class="text-center">
+                                        @if (lineItems.Count > 1)
+                                        {
+                                            <button id="@($"btn-remove-{index}")" type="button" class="btn btn-sm btn-outline-danger p-0 px-1"
+                                                    @onclick="() => RemoveLineItem(index)" title="Remove item">
+                                                <i class="bi bi-x"></i>
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="card-footer bg-white text-end py-1 px-3">
+                    <button type="button" class="btn btn-xs btn-outline-primary py-1 px-2" @onclick="AddLineItemAndFocusAsync">
+                        <i class="bi bi-plus-circle me-1"></i> Add Another Item
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Summary, Payment & Recent Sales -->
+        <div class="col-lg-4 col-xl-4">
+            <div class="card shadow-sm border-0 mb-2">
+                <div class="card-header @(IsEdit ? "bg-dark" : "bg-primary") text-white py-2 px-3 fw-bold d-flex justify-content-between align-items-center small">
+                    <span>
+                        <i class="bi @(IsEdit ? "bi-pencil-square" : "bi-cash-stack") me-1"></i>
+                        @(IsEdit ? "Update Invoice" : "Payment & Checkout")
+                    </span>
+                    @if (IsEdit)
+                    {
+                        <span class="badge bg-warning text-dark">EDIT</span>
+                    }
+                </div>
+                <div class="card-body p-3">
+                    <!-- Grand Total -->
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                        <span class="text-secondary fw-semibold">Grand Total:</span>
+                        <span class="fs-4 fw-bold text-primary">Rs. @grandTotal.ToString("N2")</span>
+                    </div>
+
+                    <!-- Amount Paid -->
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-semibold mb-0">Amount Paid</label>
+                            <div class="d-flex gap-1">
+                                <button type="button" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold d-flex align-items-center gap-1"
+                                        @onclick="SetFullPaid" disabled="@(grandTotal <= 0)">
+                                    <span>Full Paid</span>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.62rem;">+</span>
+                                </button>
+                                <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 fw-semibold d-flex align-items-center gap-1"
+                                        @onclick="SetCreditOnly">
+                                    <span>Credit (Rs. 0)</span>
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.62rem;">-</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light fw-bold">Rs.</span>
+                            <input id="amount-paid-input" type="number" step="0.5" min="0" class="form-control form-control-sm fw-bold text-success fs-6"
+                                   @bind="amountPaid" @bind:event="oninput" @bind:after="RecalculateTotals"
+                                   @onkeydown="OnAmountPaidKeyDown" />
+                        </div>
+                    </div>
+
+                    <!-- Payment Status & Balance Due in 1 row -->
+                    <div class="d-flex justify-content-between align-items-center p-2 rounded bg-light border mb-3 small">
+                        <div>
+                            <span class="text-muted">Status: </span>
+                            @if (amountPaid >= grandTotal && grandTotal > 0)
+                            {
+                                <span class="badge bg-success">PAID</span>
+                            }
+                            else if (amountPaid > 0 && amountPaid < grandTotal)
+                            {
+                                <span class="badge bg-warning text-dark">PARTIAL</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">CREDIT</span>
+                            }
+                        </div>
+                        <div class="text-end">
+                            <span class="text-muted">Due: </span>
+                            <span class="fw-bold @(balanceDue > 0 ? "text-danger" : "text-success")">
+                                Rs. @balanceDue.ToString("N2")
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button type="button" class="btn @(IsEdit ? "btn-dark" : "btn-success") w-100 py-2 fw-bold d-flex justify-content-center align-items-center gap-2 mb-2"
+                            @onclick="SaveInvoiceAsync" disabled="@isSaving">
+                        @if (isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm" role="status"></span>
+                            <span>@(IsEdit ? "Updating..." : "Saving...")</span>
+                        }
+                        else
+                        {
+                            <i class="bi @(IsEdit ? "bi-check2-circle" : "bi-check-circle-fill") fs-5"></i>
+                            <span>@(IsEdit ? "Update Invoice & Stock" : "Save Invoice")</span>
+                            <span class="badge bg-white text-dark ms-1 font-monospace" style="font-size: 0.65rem;">Enter</span>
+                        }
+                    </button>
+
+                    @if (IsEdit)
+                    {
+                        <a href="/invoices/@Id" class="btn btn-sm btn-outline-secondary w-100 py-1">
+                            Cancel Editing
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <!-- Compact Recent Invoices -->
+            @if (!IsEdit && recentInvoices.Any())
+            {
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white py-1 px-3 fw-bold small text-uppercase text-secondary d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-clock-history me-1"></i> Recent Sales</span>
+                        <a href="/invoices" class="small text-decoration-none" style="font-size: 0.72rem;">View All</a>
+                    </div>
+                    <div class="list-group list-group-flush" style="font-size: 0.75rem;">
+                        @foreach (var inv in recentInvoices.Take(4))
+                        {
+                            <div class="list-group-item d-flex justify-content-between align-items-center py-1 px-3">
+                                <div>
+                                    <a href="/invoices/@inv.Id" class="fw-bold text-decoration-none text-primary font-monospace">
+                                        #@inv.Id.ToString("D5")
+                                    </a>
+                                    <span class="text-dark ms-1">@inv.CustomerName</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="fw-bold">Rs. @inv.Total.ToString("N0")</span>
+                                    <a href="/invoices/@inv.Id" class="btn btn-xs btn-outline-secondary p-0 px-1" title="Print Receipt">
+                                        <i class="bi bi-printer"></i>
+                                    </a>
+                                    <a href="/invoices/edit/@inv.Id" class="btn btn-xs btn-outline-primary p-0 px-1" title="Edit">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Keyboard Shortcut Bar (Single-Key Focused) -->
+    <div class="card border-0 shadow-sm mt-2 bg-white">
+        <div class="card-body py-1.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2 text-secondary small" style="font-size: 0.75rem;">
+            <div class="d-flex align-items-center gap-3 flex-wrap">
+                <span class="fw-bold text-dark"><i class="bi bi-keyboard me-1 text-primary"></i>Keyboard:</span>
+                <span><kbd class="bg-light text-dark border">Enter</kbd> Next / Select / Done</span>
+                <span><kbd class="bg-light text-dark border">Tab</kbd> Add next item row</span>
+                <span><kbd class="bg-light text-dark border">Esc</kbd> Back / Cancel</span>
+                <span><kbd class="bg-light text-dark border">↑ / ↓</kbd> Scroll Results</span>
+                <span><kbd class="bg-success text-white border-0">+</kbd> Full Paid</span>
+                <span><kbd class="bg-danger text-white border-0">-</kbd> Credit (Rs. 0)</span>
+                <span><kbd class="bg-primary text-white border-0">Enter</kbd> in Payment saves</span>
+            </div>
+            <div class="d-flex align-items-center gap-2 text-muted">
+                <span class="badge bg-light text-secondary border">Alt+P</span> Smart POS
+                <span class="badge bg-light text-secondary border">Alt+A</span> Add Row
+                <span class="badge bg-light text-secondary border">Ctrl+Enter</span> Universal Save
+            </div>
+        </div>
+    </div>
+}
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+
+    private class LineItemModel
+    {
+        public int ProductId { get; set; }
+        public string SearchText { get; set; } = string.Empty;
+        public bool IsOpen { get; set; } = false;
+        public int HighlightedIndex { get; set; } = 0;
+        public int Cartons { get; set; } = 0;
+        public int LoosePieces { get; set; } = 0;
+        public int TotalPieces { get; set; } = 0;
+        public decimal UnitPrice { get; set; }
+        public decimal LineTotal => Math.Max(0, TotalPieces) * Math.Max(0m, UnitPrice);
+    }
+
+    private class OriginalItemSnapshot
+    {
+        public int ProductId { get; set; }
+        public int QuantityPieces { get; set; }
+    }
+
+    private class RecentInvoiceSummary
+    {
+        public int Id { get; set; }
+        public DateTime Date { get; set; }
+        public string CustomerName { get; set; } = string.Empty;
+        public decimal Total { get; set; }
+        public PaymentStatus Status { get; set; }
+    }
+
+    private List<Customer> customers = new();
+    private List<Product> products = new();
+    private List<OriginalItemSnapshot> originalItems = new();
+    private List<RecentInvoiceSummary> recentInvoices = new();
+
+    private int selectedCustomerId = 0;
+    private Customer? selectedCustomer => customers.FirstOrDefault(c => c.Id == selectedCustomerId);
+    private string customerSearchText = string.Empty;
+    private bool showCustomerDropdown = false;
+    private int customerHighlightedIndex = 0;
+    private decimal customerLedgerBalance = 0;
+    private DateTime invoiceDate = DateTime.Today;
+
+    private List<LineItemModel> lineItems = new();
+    private decimal grandTotal = 0;
+    private decimal amountPaid = 0;
+    private decimal balanceDue = 0;
+
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private string? errorMessage;
+
+    private IEnumerable<Customer> FilteredCustomers =>
+        string.IsNullOrWhiteSpace(customerSearchText)
+            ? customers.Take(10)
+            : customers.Where(c =>
+                c.Name.Contains(customerSearchText, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(c.Phone) && c.Phone.Contains(customerSearchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(c.Area) && c.Area.Contains(customerSearchText, StringComparison.OrdinalIgnoreCase))).Take(10);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!isLoading)
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            customers = await db.Customers
+                .OrderBy(c => c.Name)
+                .ToListAsync();
+
+            products = await db.Products
+                .OrderBy(p => p.Name)
+                .ToListAsync();
+
+            // Load recent invoices for quick reprint / navigation
+            recentInvoices = await db.Invoices
+                .OrderByDescending(i => i.Date)
+                .Take(5)
+                .Select(i => new RecentInvoiceSummary
+                {
+                    Id = i.Id,
+                    Date = i.Date,
+                    CustomerName = i.Customer != null ? i.Customer.Name : "Cash Customer",
+                    Total = i.Total,
+                    Status = i.AmountPaid <= 0m ? PaymentStatus.Credit :
+                             i.AmountPaid >= i.Total ? PaymentStatus.Paid :
+                             PaymentStatus.Partial
+                })
+                .ToListAsync();
+
+            if (IsEdit)
+            {
+                var invoice = await db.Invoices
+                    .Include(i => i.Customer)
+                    .Include(i => i.Items)
+                        .ThenInclude(item => item.Product)
+                    .FirstOrDefaultAsync(i => i.Id == Id!.Value);
+
+                if (invoice == null)
+                {
+                    errorMessage = $"Invoice #{Id} was not found.";
+                    isLoading = false;
+                    return;
+                }
+
+                selectedCustomerId = invoice.CustomerId;
+                customerSearchText = invoice.Customer?.Name ?? "";
+                invoiceDate = invoice.Date.Date;
+                amountPaid = invoice.AmountPaid;
+
+                // Snapshot original items for stock delta calculation
+                originalItems = invoice.Items.Select(item => new OriginalItemSnapshot
+                {
+                    ProductId = item.ProductId,
+                    QuantityPieces = item.QuantityPieces
+                }).ToList();
+
+                // Reconstruct line items
+                lineItems = invoice.Items.Select(item =>
+                {
+                    int factor = item.Product?.PiecesPerCarton ?? 1;
+                    if (factor < 1) factor = 1;
+                    int ctn = factor > 1 ? item.QuantityPieces / factor : 0;
+                    int pcs = factor > 1 ? item.QuantityPieces % factor : item.QuantityPieces;
+
+                    return new LineItemModel
+                    {
+                        ProductId = item.ProductId,
+                        SearchText = item.Product?.Name ?? "",
+                        IsOpen = false,
+                        Cartons = ctn,
+                        LoosePieces = pcs,
+                        TotalPieces = item.QuantityPieces,
+                        UnitPrice = item.UnitPrice
+                    };
+                }).ToList();
+
+                await OnCustomerChanged();
+                RecalculateTotals();
+            }
+            else
+            {
+                lineItems = new List<LineItemModel> { new LineItemModel() };
+                selectedCustomerId = 0;
+                customerSearchText = "";
+                showCustomerDropdown = false;
+                customerLedgerBalance = 0;
+                amountPaid = 0;
+                invoiceDate = DateTime.Today;
+                originalItems.Clear();
+                RecalculateTotals();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading data: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task OnCustomerChanged()
+    {
+        if (selectedCustomerId > 0)
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            var cust = await db.Customers.FindAsync(selectedCustomerId);
+            var startingBal = cust?.StartingBalance ?? 0m;
+
+            // Calculate customer's outstanding ledger balance
+            var unpaidList = await db.Invoices
+                .Where(i => i.CustomerId == selectedCustomerId && (!IsEdit || i.Id != Id))
+                .Select(i => (decimal?)(i.Total - i.AmountPaid))
+                .ToListAsync();
+            var unpaidInvoices = unpaidList.Sum() ?? 0m;
+
+            var paymentList = await db.CustomerPayments
+                .Where(p => p.CustomerId == selectedCustomerId)
+                .Select(p => (decimal?)p.Amount)
+                .ToListAsync();
+            var customerPayments = paymentList.Sum() ?? 0m;
+
+            var returnList = await db.SalesReturns
+                .Where(r => r.CustomerId == selectedCustomerId)
+                .Select(r => (decimal?)r.CreditReductionAmount)
+                .ToListAsync();
+            var customerReturns = returnList.Sum() ?? 0m;
+
+            customerLedgerBalance = Math.Max(0m, startingBal + unpaidInvoices - customerPayments - customerReturns);
+
+            // If not in edit mode, auto-fill unit prices based on customer's historical charges
+            if (!IsEdit)
+            {
+                foreach (var item in lineItems.Where(i => i.ProductId > 0))
+                {
+                    var lastPrice = await GetLastPriceForCustomerAsync(db, selectedCustomerId, item.ProductId);
+                    if (lastPrice.HasValue)
+                    {
+                        item.UnitPrice = lastPrice.Value;
+                    }
+                }
+            }
+
+            RecalculateTotals();
+        }
+        else
+        {
+            customerLedgerBalance = 0;
+        }
+    }
+
+    private void OnCustomerSearchInput(ChangeEventArgs e)
+    {
+        customerSearchText = e.Value?.ToString() ?? "";
+        showCustomerDropdown = true;
+        customerHighlightedIndex = 0;
+    }
+
+    private void ClearCustomerSearch()
+    {
+        customerSearchText = "";
+        showCustomerDropdown = false;
+        customerHighlightedIndex = 0;
+    }
+
+    private void CloseAllDropdowns()
+    {
+        showCustomerDropdown = false;
+        foreach (var item in lineItems)
+        {
+            item.IsOpen = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !IsEdit && selectedCustomerId == 0)
+        {
+            await JSRuntime.InvokeVoidAsync("focusElement", "customer-search-input", false);
+        }
+        else if (firstRender && IsEdit)
+        {
+            await JSRuntime.InvokeVoidAsync("focusElement", "pieces-input-0", true);
+        }
+    }
+
+    private async Task SelectCustomer(Customer c)
+    {
+        selectedCustomerId = c.Id;
+        customerSearchText = c.Name;
+        showCustomerDropdown = false;
+        await OnCustomerChanged();
+
+        // Cursor automatically moves to first unselected product
+        int targetIndex = lineItems.FindIndex(i => i.ProductId == 0);
+        if (targetIndex < 0)
+        {
+            targetIndex = lineItems.Count;
+            AddLineItem();
+        }
+        await FocusProductAsync(targetIndex);
+    }
+
+    private async Task ClearCustomer()
+    {
+        selectedCustomerId = 0;
+        customerSearchText = "";
+        showCustomerDropdown = false;
+        customerLedgerBalance = 0;
+        await JSRuntime.InvokeVoidAsync("focusElement", "customer-search-input", true);
+    }
+
+    private async Task OnCustomerKeyDown(KeyboardEventArgs e)
+    {
+        var matches = FilteredCustomers.ToList();
+
+        if (e.Key == "ArrowDown")
+        {
+            if (!showCustomerDropdown)
+            {
+                showCustomerDropdown = true;
+                customerHighlightedIndex = 0;
+            }
+            else if (matches.Count > 0)
+            {
+                customerHighlightedIndex = (customerHighlightedIndex + 1) % matches.Count;
+                await JSRuntime.InvokeVoidAsync("scrollIntoView", $"cust-opt-{customerHighlightedIndex}");
+            }
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            if (showCustomerDropdown && matches.Count > 0)
+            {
+                customerHighlightedIndex = (customerHighlightedIndex - 1 + matches.Count) % matches.Count;
+                await JSRuntime.InvokeVoidAsync("scrollIntoView", $"cust-opt-{customerHighlightedIndex}");
+            }
+        }
+        else if (e.Key == "Enter")
+        {
+            if (matches.Any())
+            {
+                int selIdx = Math.Clamp(customerHighlightedIndex, 0, matches.Count - 1);
+                await SelectCustomer(matches[selIdx]);
+            }
+            else
+            {
+                showCustomerDropdown = false;
+            }
+        }
+        else if (e.Key == "Escape")
+        {
+            if (!string.IsNullOrEmpty(customerSearchText))
+            {
+                customerSearchText = "";
+            }
+            showCustomerDropdown = false;
+        }
+    }
+
+    private IEnumerable<Product> GetMatchingProducts(string text) =>
+        string.IsNullOrWhiteSpace(text)
+            ? products.Take(8)
+            : products.Where(p =>
+                p.Name.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(p.Sku) && p.Sku.Contains(text, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(p.Category) && p.Category.Contains(text, StringComparison.OrdinalIgnoreCase))).Take(8);
+
+    private void OnProductSearchInput(int index, string? text)
+    {
+        var item = lineItems[index];
+        item.SearchText = text ?? "";
+        item.IsOpen = true;
+        item.HighlightedIndex = 0;
+    }
+
+    private async Task OnProductKeyDown(int index, KeyboardEventArgs e)
+    {
+        var item = lineItems[index];
+        var matches = GetMatchingProducts(item.SearchText).ToList();
+
+        if (e.Key == "ArrowDown")
+        {
+            if (!item.IsOpen)
+            {
+                item.IsOpen = true;
+                item.HighlightedIndex = 0;
+            }
+            else if (matches.Count > 0)
+            {
+                item.HighlightedIndex = (item.HighlightedIndex + 1) % matches.Count;
+                await JSRuntime.InvokeVoidAsync("scrollIntoView", $"prod-opt-{index}-{item.HighlightedIndex}");
+            }
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            if (item.IsOpen && matches.Count > 0)
+            {
+                item.HighlightedIndex = (item.HighlightedIndex - 1 + matches.Count) % matches.Count;
+                await JSRuntime.InvokeVoidAsync("scrollIntoView", $"prod-opt-{index}-{item.HighlightedIndex}");
+            }
+        }
+        else if (e.Key == "Enter")
+        {
+            if (matches.Any())
+            {
+                int selIdx = Math.Clamp(item.HighlightedIndex, 0, matches.Count - 1);
+                await SelectProductForLine(index, matches[selIdx]);
+            }
+            else if (string.IsNullOrWhiteSpace(item.SearchText) && lineItems.Any(i => i.ProductId > 0))
+            {
+                // Finished items! Single-key transition to Amount Paid
+                if (index > 0 && item.ProductId == 0 && lineItems.Count > 1)
+                {
+                    lineItems.RemoveAt(index);
+                    RecalculateTotals();
+                }
+                await FocusAmountPaidAsync();
+            }
+            else if (item.ProductId > 0)
+            {
+                var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
+                if (prod != null && prod.PiecesPerCarton > 1)
+                    await FocusCartonsAsync(index);
+                else
+                    await FocusPiecesAsync(index);
+            }
+        }
+        else if (e.Key == "Escape")
+        {
+            if (item.IsOpen)
+            {
+                item.IsOpen = false;
+            }
+            else if (item.ProductId == 0)
+            {
+                // On empty row: single key back navigation
+                if (index > 0)
+                {
+                    lineItems.RemoveAt(index);
+                    RecalculateTotals();
+                    int prevIdx = index - 1;
+                    await FocusRateAsync(prevIdx);
+                }
+                else
+                {
+                    // Back to Customer
+                    await ClearCustomer();
+                }
+            }
+        }
+        else if (e.Key == "Backspace" && string.IsNullOrEmpty(item.SearchText) && index > 0 && item.ProductId == 0)
+        {
+            lineItems.RemoveAt(index);
+            RecalculateTotals();
+            await FocusRateAsync(index - 1);
+        }
+    }
+
+    private async Task SelectProductForLine(int index, Product prod)
+    {
+        var item = lineItems[index];
+        item.ProductId = prod.Id;
+        item.SearchText = prod.Name;
+        item.IsOpen = false;
+
+        decimal price = prod.DefaultPrice;
+        if (selectedCustomerId > 0)
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            var lastPrice = await GetLastPriceForCustomerAsync(db, selectedCustomerId, prod.Id);
+            if (lastPrice.HasValue) price = lastPrice.Value;
+        }
+
+        item.UnitPrice = price;
+        item.Cartons = 0;
+        item.LoosePieces = 0;
+        RecalculateItem(item, prod);
+
+        // Wholesale carton product lands on Cartons, otherwise Pieces
+        if (prod.PiecesPerCarton > 1)
+        {
+            await FocusCartonsAsync(index);
+        }
+        else
+        {
+            await FocusPiecesAsync(index);
+        }
+    }
+
+    private async Task OnCartonsKeyDown(int index, KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await FocusPiecesAsync(index);
+        }
+        else if (e.Key == "Escape")
+        {
+            var item = lineItems[index];
+            await ResetItemProduct(item);
+        }
+    }
+
+    private async Task OnPiecesKeyDown(int index, KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            var item = lineItems[index];
+            var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
+            RecalculateItem(item, prod);
+            await FocusRateAsync(index);
+        }
+        else if (e.Key == "Escape")
+        {
+            var item = lineItems[index];
+            var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
+            if (prod != null && prod.PiecesPerCarton > 1)
+            {
+                await FocusCartonsAsync(index);
+            }
+            else
+            {
+                await ResetItemProduct(item);
+            }
+        }
+    }
+
+    private async Task OnRateKeyDown(int index, KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            // Enter on Rate = done with this item → go to Amount Paid
+            RecalculateTotals();
+            // Clean up any trailing blank rows before jumping to payment
+            while (lineItems.Count > 1 && lineItems.Last().ProductId == 0 && string.IsNullOrWhiteSpace(lineItems.Last().SearchText))
+            {
+                lineItems.RemoveAt(lineItems.Count - 1);
+            }
+            RecalculateTotals();
+            await FocusAmountPaidAsync();
+        }
+        else if (e.Key == "Tab" && !e.ShiftKey)
+        {
+            // Tab on Rate = add next item row (natural table flow)
+            RecalculateTotals();
+            int nextIndex = index + 1;
+            if (nextIndex >= lineItems.Count)
+            {
+                AddLineItem();
+            }
+            await FocusProductAsync(nextIndex);
+        }
+        else if (e.Key == "Escape")
+        {
+            await FocusPiecesAsync(index);
+        }
+    }
+
+    private async Task OnAmountPaidKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "+" || e.Key == "=")
+        {
+            SetFullPaid();
+        }
+        else if (e.Key == "-")
+        {
+            SetCreditOnly();
+        }
+        else if (e.Key == "Enter")
+        {
+            await SaveInvoiceAsync();
+        }
+        else if (e.Key == "Escape")
+        {
+            // Return to last item's rate
+            if (lineItems.Any())
+            {
+                int lastIdx = lineItems.Count - 1;
+                await FocusRateAsync(lastIdx);
+            }
+        }
+    }
+
+    private async Task FocusProductAsync(int index)
+    {
+        await Task.Delay(30);
+        await JSRuntime.InvokeVoidAsync("focusElement", $"product-input-{index}", false);
+    }
+
+    private async Task FocusCartonsAsync(int index)
+    {
+        await Task.Delay(30);
+        await JSRuntime.InvokeVoidAsync("focusElement", $"cartons-input-{index}", true);
+    }
+
+    private async Task FocusPiecesAsync(int index)
+    {
+        await Task.Delay(30);
+        await JSRuntime.InvokeVoidAsync("focusElement", $"pieces-input-{index}", true);
+    }
+
+    private async Task FocusRateAsync(int index)
+    {
+        await Task.Delay(30);
+        await JSRuntime.InvokeVoidAsync("focusElement", $"rate-input-{index}", true);
+    }
+
+    private async Task FocusAmountPaidAsync()
+    {
+        await Task.Delay(30);
+        await JSRuntime.InvokeVoidAsync("focusElement", "amount-paid-input", true);
+    }
+
+    private async Task HandleGlobalPosKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && e.CtrlKey)
+        {
+            await SaveInvoiceAsync();
+        }
+        else if (e.AltKey && (e.Key == "s" || e.Key == "S"))
+        {
+            await SaveInvoiceAsync();
+        }
+        else if (e.AltKey && (e.Key == "c" || e.Key == "C"))
+        {
+            if (selectedCustomer != null)
+            {
+                await ClearCustomer();
+            }
+            else
+            {
+                await JSRuntime.InvokeVoidAsync("focusElement", "customer-search-input", true);
+            }
+        }
+        else if (e.AltKey && (e.Key == "a" || e.Key == "A"))
+        {
+            await AddLineItemAndFocusAsync();
+        }
+    }
+
+    private async Task AddLineItemAndFocusAsync()
+    {
+        var newIndex = lineItems.Count;
+        AddLineItem();
+        await FocusProductAsync(newIndex);
+    }
+
+    private async Task ResetItemProduct(LineItemModel item)
+    {
+        var index = lineItems.IndexOf(item);
+        item.ProductId = 0;
+        item.SearchText = "";
+        item.IsOpen = true;
+        item.HighlightedIndex = 0;
+        item.Cartons = 0;
+        item.LoosePieces = 0;
+        item.UnitPrice = 0;
+        item.TotalPieces = 0;
+        RecalculateTotals();
+        if (index >= 0)
+        {
+            await FocusProductAsync(index);
+        }
+    }
+
+    private async Task<decimal?> GetLastPriceForCustomerAsync(AppDbContext db, int customerId, int productId)
+    {
+        var lastItem = await db.InvoiceItems
+            .Where(ii => ii.Invoice!.CustomerId == customerId && ii.ProductId == productId && (!IsEdit || ii.InvoiceId != Id))
+            .OrderByDescending(ii => ii.Invoice!.Date)
+            .Select(ii => (decimal?)ii.UnitPrice)
+            .FirstOrDefaultAsync();
+
+        return lastItem;
+    }
+
+    private void RecalculateItem(LineItemModel item, Product? prod)
+    {
+        item.Cartons = Math.Max(0, item.Cartons);
+        item.LoosePieces = Math.Max(0, item.LoosePieces);
+        item.UnitPrice = Math.Max(0m, item.UnitPrice);
+        int factor = prod?.PiecesPerCarton ?? 1;
+        if (factor < 1) factor = 1;
+        item.TotalPieces = UnitFormatter.ToBasePieces(item.Cartons, item.LoosePieces, factor);
+        RecalculateTotals();
+    }
+
+    private void AddLineItem()
+    {
+        lineItems.Add(new LineItemModel());
+    }
+
+    private void RemoveLineItem(int index)
+    {
+        if (lineItems.Count > 1)
+        {
+            lineItems.RemoveAt(index);
+            RecalculateTotals();
+        }
+    }
+
+    private void RecalculateTotals()
+    {
+        amountPaid = Math.Max(0m, amountPaid);
+        grandTotal = lineItems.Sum(i => i.LineTotal);
+        balanceDue = Math.Max(0, grandTotal - amountPaid);
+    }
+
+    private void SetFullPaid()
+    {
+        amountPaid = grandTotal;
+        RecalculateTotals();
+    }
+
+    private void SetCreditOnly()
+    {
+        amountPaid = 0;
+        RecalculateTotals();
+    }
+
+    private async Task SaveInvoiceAsync()
+    {
+        if (selectedCustomerId <= 0)
+        {
+            errorMessage = "Please select a customer for the invoice.";
+            return;
+        }
+
+        amountPaid = Math.Max(0m, amountPaid);
+        foreach (var item in lineItems)
+        {
+            item.Cartons = Math.Max(0, item.Cartons);
+            item.LoosePieces = Math.Max(0, item.LoosePieces);
+            item.UnitPrice = Math.Max(0m, item.UnitPrice);
+            var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
+            int factor = prod?.PiecesPerCarton ?? 1;
+            if (factor < 1) factor = 1;
+            item.TotalPieces = UnitFormatter.ToBasePieces(item.Cartons, item.LoosePieces, factor);
+        }
+        RecalculateTotals();
+
+        var validItems = lineItems.Where(i => i.ProductId > 0 && i.TotalPieces > 0).ToList();
+        if (!validItems.Any())
+        {
+            errorMessage = "Please add at least one product with quantity greater than 0.";
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            using var transaction = await db.Database.BeginTransactionAsync();
+
+            if (IsEdit)
+            {
+                var invoice = await db.Invoices
+                    .Include(i => i.Items)
+                    .FirstOrDefaultAsync(i => i.Id == Id!.Value);
+
+                if (invoice == null)
+                {
+                    errorMessage = $"Invoice #{Id} could not be found.";
+                    await transaction.RollbackAsync();
+                    return;
+                }
+
+                bool hasReturns = await db.SalesReturns.AnyAsync(r => r.InvoiceId == invoice.Id);
+                if (hasReturns)
+                {
+                    errorMessage = $"Cannot edit Invoice #INV-{invoice.Id:D5} because it has associated Customer Returns (Credit Notes). To modify this invoice, please delete or adjust the return first.";
+                    await transaction.RollbackAsync();
+                    return;
+                }
+
+                // 1. Restore original stock for previously purchased items
+                foreach (var orig in originalItems)
+                {
+                    var prod = await db.Products.FindAsync(orig.ProductId);
+                    if (prod != null)
+                    {
+                        prod.StockPieces += orig.QuantityPieces;
+                    }
+                }
+
+                // 2. Clear old items
+                db.InvoiceItems.RemoveRange(invoice.Items);
+
+                // 3. Update invoice header
+                invoice.CustomerId = selectedCustomerId;
+                invoice.Date = invoiceDate.Date.Add(DateTime.Now.TimeOfDay);
+                invoice.Total = grandTotal;
+                invoice.AmountPaid = amountPaid;
+
+                // 4. Apply new items and deduct stock
+                foreach (var item in validItems)
+                {
+                    var prod = await db.Products.FindAsync(item.ProductId);
+                    if (prod == null)
+                    {
+                        errorMessage = $"Product ID {item.ProductId} no longer exists.";
+                        await transaction.RollbackAsync();
+                        return;
+                    }
+
+                    prod.StockPieces -= item.TotalPieces;
+
+                    invoice.Items.Add(new InvoiceItem
+                    {
+                        ProductId = item.ProductId,
+                        QuantityPieces = item.TotalPieces,
+                        UnitPrice = item.UnitPrice
+                    });
+                }
+
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                Navigation.NavigateTo($"/invoices/{invoice.Id}");
+            }
+            else
+            {
+                // New Invoice creation
+                var invoice = new Invoice
+                {
+                    CustomerId = selectedCustomerId,
+                    Date = invoiceDate.Date.Add(DateTime.Now.TimeOfDay),
+                    Total = grandTotal,
+                    AmountPaid = amountPaid
+                };
+
+                foreach (var item in validItems)
+                {
+                    var prod = await db.Products.FindAsync(item.ProductId);
+                    if (prod == null)
+                    {
+                        errorMessage = $"Product ID {item.ProductId} no longer exists.";
+                        await transaction.RollbackAsync();
+                        return;
+                    }
+
+                    // Straight stock deduction in base pieces
+                    prod.StockPieces -= item.TotalPieces;
+
+                    invoice.Items.Add(new InvoiceItem
+                    {
+                        ProductId = item.ProductId,
+                        QuantityPieces = item.TotalPieces,
+                        UnitPrice = item.UnitPrice
+                    });
+                }
+
+                db.Invoices.Add(invoice);
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                Navigation.NavigateTo("/invoices");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to save invoice: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

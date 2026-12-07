@@ -1,0 +1,390 @@
+@page "/settings"
+@rendermode InteractiveServer
+@inject ShopSettingsService SettingsService
+@inject NavigationManager Navigation
+
+<PageTitle>Shop Settings - @(settings?.ShopName ?? "Nadeem Traders")</PageTitle>
+
+<div class="container-fluid px-3 px-md-4 py-3">
+    <!-- Breadcrumb & Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a href="/" class="text-decoration-none">Dashboard</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Settings</li>
+                </ol>
+            </nav>
+            <h2 class="fw-bold text-dark mb-0">
+                <i class="bi bi-gear-wide-connected text-primary me-2"></i>Shop Profile & System Settings
+            </h2>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary" @onclick="ReloadSettingsAsync" disabled="@isSaving">
+                <i class="bi bi-arrow-clockwise me-1"></i>Reset
+            </button>
+            <button type="button" class="btn btn-primary px-4 fw-semibold shadow-sm" @onclick="SaveSettingsAsync" disabled="@isSaving">
+                @if (isSaving)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                    <span>Saving...</span>
+                }
+                else
+                {
+                    <i class="bi bi-check2-circle me-1"></i>
+                    <span>Save Settings</span>
+                }
+            </button>
+        </div>
+    </div>
+
+    @if (showSuccessAlert)
+    {
+        <div class="alert alert-success alert-dismissible fade show shadow-sm d-flex align-items-center mb-4" role="alert">
+            <i class="bi bi-check-circle-fill fs-5 me-2 text-success"></i>
+            <div>
+                <strong>Settings saved successfully!</strong> All invoices, receipts, ledgers, and WhatsApp templates have been updated live.
+            </div>
+            <button type="button" class="btn-close ms-auto" @onclick="() => showSuccessAlert = false"></button>
+        </div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <div class="text-muted mt-2">Loading store configuration...</div>
+        </div>
+    }
+    else if (settings != null)
+    {
+        <div class="row g-4">
+            <!-- Left Column: Settings Forms -->
+            <div class="col-lg-7 col-xl-8">
+                <div class="d-flex flex-column gap-4">
+                    <!-- 1. Store Identity & Address -->
+                    <div class="card border rounded-3 shadow-xs bg-white">
+                        <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="bi bi-shop text-primary me-2"></i>Store Identity & Contact Details
+                            </h6>
+                        </div>
+                        <div class="card-body p-4">
+                            <div class="row g-3">
+                                <div class="col-md-7">
+                                    <label class="form-label small fw-bold text-secondary">Shop / Business Name <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" @bind="settings.ShopName" placeholder="e.g. Nadeem Traders" required />
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-bold text-secondary">City <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" @bind="settings.City" placeholder="e.g. Lahore" required />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small fw-bold text-secondary">Business Tagline / Subtitle</label>
+                                    <input type="text" class="form-control" @bind="settings.Tagline" placeholder="e.g. Tissue Wholesale & Retail Distribution" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small fw-bold text-secondary">Physical Market Address <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" @bind="settings.Address" placeholder="e.g. Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore" required />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold text-secondary">Primary Phone</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.Phone1" placeholder="e.g. 0324-4166322" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold text-secondary">Alternate Phone</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.Phone2" placeholder="e.g. 0319-8794064" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold text-secondary">WhatsApp Number</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.WhatsAppNumber" placeholder="e.g. 0324-4166322" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">Email Address</label>
+                                    <input type="email" class="form-control" @bind="settings.Email" placeholder="e.g. nadeemtraders@gmail.com" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">NTN / STRN (Tax ID)</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.TaxNumber" placeholder="Optional tax registration" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Bank Accounts & Mobile Wallets -->
+                    <div class="card border rounded-3 shadow-xs bg-white">
+                        <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="bi bi-bank2 text-success me-2"></i>Bank & Digital Payment Accounts
+                            </h6>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="showBankSwitch" @bind="settings.ShowBankDetailsOnInvoice">
+                                <label class="form-check-label small fw-semibold text-secondary" for="showBankSwitch">Print on Invoices</label>
+                            </div>
+                        </div>
+                        <div class="card-body p-4">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">Bank Name</label>
+                                    <input type="text" class="form-control" @bind="settings.BankName" placeholder="e.g. Bank AL Habib / Meezan Bank" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">Account Title</label>
+                                    <input type="text" class="form-control" @bind="settings.AccountTitle" placeholder="e.g. Nadeem Traders / Sher Ali" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">Account Number</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.AccountNumber" placeholder="Account number" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">IBAN Number</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.Iban" placeholder="PK..." />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-secondary">JazzCash Account #</label>
+                                    <input type="text" class="form-control font-monospace" @bind="settings.JazzCashNumber" placeholder="e.g. 0319-8794064" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Invoice Terms & Return Policies -->
+                    <div class="card border rounded-3 shadow-xs bg-white">
+                        <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="bi bi-file-earmark-ruled-fill text-warning me-2"></i>Invoice Terms & Return Policies
+                            </h6>
+                        </div>
+                        <div class="card-body p-4">
+                            <div class="row g-3">
+                                <div class="col-12">
+                                    <label class="form-label small fw-bold text-secondary">Invoice Footer Notice / Terms (Printed on Sales Invoices)</label>
+                                    <textarea class="form-control" rows="2" @bind="settings.InvoiceFooterNote" placeholder="e.g. Sold goods can be exchanged within 24 hours. Broken or opened cartons are non-refundable."></textarea>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small fw-bold text-secondary">Customer Ledger Statement Note</label>
+                                    <textarea class="form-control" rows="2" @bind="settings.CustomerStatementNote" placeholder="e.g. Thank you for doing business with Nadeem Traders..."></textarea>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small fw-bold text-secondary">Return / Claim Policy Note (Printed on Credit Notes)</label>
+                                    <textarea class="form-control" rows="2" @bind="settings.CreditNotePolicy" placeholder="e.g. Goods returned as per Nadeem Traders return policy..."></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Hardware / Printer & Live Letterhead Preview -->
+            <div class="col-lg-5 col-xl-4">
+                <div class="d-flex flex-column gap-4">
+                    <!-- Hardware & Thermal Printer Settings -->
+                    <div class="card border rounded-3 shadow-xs bg-white">
+                        <div class="card-header bg-white py-3 border-bottom">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="bi bi-printer text-info me-2"></i>Printer & Thermal Hardware
+                            </h6>
+                        </div>
+                        <div class="card-body p-3">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-secondary">POS Thermal Receipt Paper Width</label>
+                                <div class="btn-group w-100" role="group">
+                                    <button type="button" class="btn @(settings.ThermalPaperWidth == "80mm" ? "btn-info text-white fw-bold shadow-sm" : "btn-outline-secondary")" @onclick='() => settings.ThermalPaperWidth = "80mm"'>
+                                        <i class="bi bi-receipt me-1"></i>80mm (Standard POS)
+                                    </button>
+                                    <button type="button" class="btn @(settings.ThermalPaperWidth == "58mm" ? "btn-info text-white fw-bold shadow-sm" : "btn-outline-secondary")" @onclick='() => settings.ThermalPaperWidth = "58mm"'>
+                                        <i class="bi bi-phone me-1"></i>58mm (Mobile Mini)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="showLogoSwitch" @bind="settings.ShowLogoOnPrint">
+                                <label class="form-check-label small fw-semibold text-secondary" for="showLogoSwitch">Include Shop Emblem on Printouts</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live Letterhead & Invoice Preview Card -->
+                    <div class="card border rounded-3 shadow-xs bg-white">
+                        <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="bi bi-eye text-primary me-2"></i>Document Print Preview
+                            </h6>
+                        </div>
+                        <div class="card-body p-3">
+                            <div class="bg-white p-3 border rounded shadow-xs" style="border-top: 3px solid #0f172a !important;">
+                                <!-- Preview Header -->
+                                <div class="border-bottom pb-2 mb-2 text-center">
+                                    @if (settings.ShowLogoOnPrint)
+                                    {
+                                        <img src="/images/logo.png" alt="Logo" style="height: 38px; width: auto;" class="d-block mx-auto mb-1" />
+                                    }
+                                    <div class="fw-bold text-dark text-uppercase" style="font-size: 0.95rem; letter-spacing: 0.5px;">@(string.IsNullOrWhiteSpace(settings.ShopName) ? "Nadeem Traders" : settings.ShopName)</div>
+                                    <div class="text-secondary fw-semibold text-uppercase" style="font-size: 0.68rem; letter-spacing: 0.5px;">@(string.IsNullOrWhiteSpace(settings.Tagline) ? "Tissue Wholesale & Retail Distribution" : settings.Tagline)</div>
+                                    <div class="text-muted" style="font-size: 0.68rem;">
+                                        @(string.IsNullOrWhiteSpace(settings.Address) ? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore" : settings.Address)
+                                    </div>
+                                    <div class="text-muted" style="font-size: 0.68rem;">
+                                        Phone: @settings.Phone1 @(string.IsNullOrWhiteSpace(settings.Phone2) ? "" : $"| {settings.Phone2}") @(string.IsNullOrWhiteSpace(settings.TaxNumber) ? "" : $"| NTN: {settings.TaxNumber}")
+                                    </div>
+                                </div>
+
+                                <!-- Sample Line Items -->
+                                <div class="py-1 small" style="font-size: 0.72rem;">
+                                    <div class="d-flex justify-content-between text-secondary fw-bold border-bottom pb-1 mb-1">
+                                        <span>Item Description</span>
+                                        <span>Quantity</span>
+                                        <span>Rate</span>
+                                        <span>Amount</span>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="fw-semibold text-dark">Rose Petal Maxob Pop-up</span>
+                                        <span class="text-dark font-monospace">720 Pcs</span>
+                                        <span class="text-muted font-monospace">Rs. 80.00</span>
+                                        <span class="font-monospace fw-bold text-dark">Rs. 57,600.00</span>
+                                    </div>
+                                    <div class="d-flex justify-content-between fw-bold border-top pt-1 mt-1 text-dark" style="font-size: 0.75rem;">
+                                        <span>Invoice Total:</span>
+                                        <span class="font-monospace text-dark">Rs. 57,600.00</span>
+                                    </div>
+                                    <div class="text-muted fst-italic mt-1" style="font-size: 0.65rem;">
+                                        Amount in Words: Rupees Fifty-Seven Thousand Six Hundred Only
+                                    </div>
+                                </div>
+
+                                <!-- Preview Banking Box with Logos -->
+                                @if (settings.ShowBankDetailsOnInvoice && (!string.IsNullOrWhiteSpace(settings.BankName) || !string.IsNullOrWhiteSpace(settings.JazzCashNumber)))
+                                {
+                                    <div class="p-2 bg-light border rounded mt-2" style="font-size: 0.70rem;">
+                                        <div class="fw-bold text-dark mb-1">Direct Bank Remittance &amp; Online Accounts:</div>
+                                        @if (!string.IsNullOrWhiteSpace(settings.BankName))
+                                        {
+                                            <div class="d-flex align-items-center gap-1.5 mb-1">
+                                                <img src="/images/bank-al-habib.svg" alt="Bank AL Habib" style="height: 18px; width: 18px; object-fit: contain;" />
+                                                <span><strong>@settings.BankName:</strong> <span class="font-monospace fw-semibold">@settings.AccountNumber</span> (@settings.AccountTitle)</span>
+                                            </div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(settings.JazzCashNumber))
+                                        {
+                                            <div class="d-flex align-items-center gap-1.5">
+                                                <img src="/images/jazzcash.svg" alt="JazzCash" style="height: 16px; width: 16px; object-fit: contain;" />
+                                                <span><strong>JazzCash / Raast:</strong> <span class="font-monospace fw-semibold">@settings.JazzCashNumber</span></span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+
+                                <!-- Preview Terms -->
+                                <div class="border-top pt-1.5 mt-2 text-center text-muted" style="font-size: 0.64rem;">
+                                    <em>@(string.IsNullOrWhiteSpace(settings.InvoiceFooterNote) ? "Sold goods can be exchanged within 24 hours. Broken or opened cartons are non-refundable." : settings.InvoiceFooterNote)</em>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Mobile App Companion & Wi-Fi Sync Card -->
+                    <div class="card border rounded-3 shadow-xs bg-white">
+                        <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="bi bi-phone text-info me-2"></i>Mobile App Server URL
+                            </h6>
+                        </div>
+                        <div class="card-body p-3">
+                            <p class="small text-muted mb-2" style="font-size: 0.73rem;">
+                                Mobile app connection endpoint for counter synchronization:
+                            </p>
+                            <div class="bg-light p-2 rounded border font-monospace text-center mb-2">
+                                <span class="text-primary fw-bold fs-6">http://@(localIps.FirstOrDefault() ?? "192.168.1.15"):5000</span>
+                            </div>
+                            @if (localIps.Count > 1)
+                            {
+                                <div class="text-muted small mb-2" style="font-size: 0.68rem;">
+                                    Alternate detected network IPs: @string.Join(", ", localIps.Skip(1))
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private ShopSetting? settings;
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private bool showSuccessAlert = false;
+    private List<string> localIps = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        DetectLocalIps();
+        await ReloadSettingsAsync();
+    }
+
+    private void DetectLocalIps()
+    {
+        try
+        {
+            var ips = new List<string>();
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up &&
+                    ni.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                {
+                    var props = ni.GetIPProperties();
+                    foreach (var addr in props.UnicastAddresses)
+                    {
+                        if (addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                        {
+                            var s = addr.Address.ToString();
+                            if (!ips.Contains(s)) ips.Add(s);
+                        }
+                    }
+                }
+            }
+            localIps = ips.OrderByDescending(ip => ip.StartsWith("192.168.")).ToList();
+        }
+        catch {}
+    }
+
+    private async Task ReloadSettingsAsync()
+    {
+        isLoading = true;
+        try
+        {
+            settings = await SettingsService.GetSettingsAsync(forceReload: true);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading settings: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        if (settings == null) return;
+
+        isSaving = true;
+        showSuccessAlert = false;
+        try
+        {
+            await SettingsService.SaveSettingsAsync(settings);
+            showSuccessAlert = true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving settings: {ex.Message}");
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

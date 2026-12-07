@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nadeem Traders - Tissue Wholesale & Retail Distribution</title>
+    <base href="/" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/css/enterprise.css" />
+    <HeadOutlet @rendermode="InteractiveServer" />
+    <style>
+        .table-num-input::-webkit-outer-spin-button,
+        .table-num-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .table-num-input {
+            -moz-appearance: textfield;
+            font-weight: 600;
+            padding-left: 6px !important;
+            padding-right: 6px !important;
+        }
+    </style>
+</head>
+<body>
+    <Routes @rendermode="InteractiveServer" />
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="/js/report-charts.js"></script>
+    <script src="_framework/blazor.web.js"></script>
+    <script>
+        window.focusElement = function(id, selectAll) {
+            setTimeout(function() {
+                var el = document.getElementById(id);
+                if (el) {
+                    el.focus();
+                    if (selectAll && el.select) el.select();
+                }
+            }, 30);
+        };
+        window.scrollIntoView = function(id) {
+            var el = document.getElementById(id);
+            if (el) {
+                el.scrollIntoView({ block: 'nearest' });
+            }
+        };
+
+        // Global POS Shortcut: Alt+P (or ` when outside input) opens POS
+        window.addEventListener('keydown', function(e) {
+            var isInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
+            var isPosTrigger = (e.altKey && (e.key === 'p' || e.key === 'P')) || (!isInput && e.key === '`');
+            if (isPosTrigger) {
+                e.preventDefault();
+                if (window.location.pathname === '/pos' || window.location.pathname === '/invoices/new') {
+                    var custInput = document.getElementById('customer-search-input');
+                    if (custInput) {
+                        custInput.focus();
+                        if (custInput.select) custInput.select();
+                    } else {
+                        var prodInput = document.getElementById('product-input-0');
+                        if (prodInput) {
+                            prodInput.focus();
+                            if (prodInput.select) prodInput.select();
+                        }
+                    }
+                } else {
+                    window.location.href = '/pos';
+                }
+            } else if (e.target && e.target.id === 'amount-paid-input') {
+                // Prevent typing '+' or '-' symbols into numeric input so Blazor triggers Full/Credit
+                if (e.key === '+' || e.key === '=' || e.key === '-') {
+                    e.preventDefault();
+                }
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,787 @@
+@page "/expenses"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IJSRuntime JSRuntime
+@using Microsoft.EntityFrameworkCore
+@using ShopManager.Data
+@using ShopManager.Models
+
+<PageTitle>Shop Expenses - Nadeem Traders</PageTitle>
+
+<style>
+    @@media print {
+        header, .d-flex.flex-column.flex-shrink-0, .no-print, .btn, nav, .filter-bar, .modal {
+            display: none !important;
+        }
+        html, body {
+            background: white !important;
+            font-size: 12px !important;
+            color: black !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        main {
+            padding: 0 !important;
+            margin: 0 !important;
+            background: white !important;
+        }
+        .card {
+            border: 1px solid #dee2e6 !important;
+            box-shadow: none !important;
+        }
+        .table {
+            border-color: #000 !important;
+        }
+    }
+    .expense-pill-btn {
+        transition: all 0.15s ease-in-out;
+        cursor: pointer;
+    }
+    .expense-pill-btn:hover {
+        transform: translateY(-1px);
+    }
+    .quick-amount-btn {
+        font-size: 0.8rem;
+        padding: 2px 8px;
+    }
+</style>
+
+<div class="container-fluid px-0">
+
+    <!-- Printable Letterhead Header (Only Visible When Printing) -->
+    <div class="print-only mb-4 border-bottom pb-3">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h3 class="fw-bold mb-0 text-dark">NADEEM TRADERS</h3>
+                <div class="small text-secondary">Wholesale & Retail Tissue Distribution • Pakki Thatti Samanabad, Lahore</div>
+                <div class="small text-secondary">Phone: 0319-8794064 | WhatsApp: 0324-4166322</div>
+            </div>
+            <div class="text-end">
+                <h5 class="fw-bold text-uppercase mb-0 text-danger">Daily Shop Expense Sheet</h5>
+                <div class="small fw-semibold text-dark">Period: @GetFilterPeriodLabel()</div>
+                <div class="small text-muted">Printed: @DateTime.Now.ToString("dd/MM/yyyy hh:mm tt")</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Screen Header & Actions (No Print) -->
+    <div class="no-print d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom flex-wrap gap-2">
+        <div>
+            <h4 class="fw-bold text-dark mb-0 d-flex align-items-center" style="letter-spacing: -0.02em;">
+                Shop Expenses
+            </h4>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-2" @onclick="PrintSheet">
+                <i class="bi bi-printer"></i> Print Sheet
+            </button>
+            <button class="btn btn-danger btn-sm px-3 shadow-sm fw-semibold d-flex align-items-center gap-2" @onclick="OpenAddModal">
+                <i class="bi bi-plus-circle"></i> Log Expense
+            </button>
+        </div>
+    </div>
+
+    <!-- KPI Summary Cards (No Print) -->
+    <div class="no-print row g-3 mb-3">
+        <!-- Today's Expenses -->
+        <div class="col-md-4">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Today's Expenses</span>
+                    </div>
+                    <div class="fs-5 fw-bold text-danger font-monospace">Rs. @todayExpenses.ToString("N0")</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- This Month's Expenses -->
+        <div class="col-md-4">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">This Month's Expenses</span>
+                    </div>
+                    <div class="fs-5 fw-bold text-dark font-monospace">Rs. @monthExpenses.ToString("N0")</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top Category -->
+        <div class="col-md-4">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Top Category</span>
+                    </div>
+                    <div class="fs-5 fw-bold text-dark text-truncate" title="@topCategoryName">@topCategoryName</div>
+                    <div class="small text-primary fw-semibold mt-0.5" style="font-size: 0.72rem;">Rs. @topCategoryAmount.ToString("N0") (@topCategoryPct.ToString("N0")% of total)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter & Search Toolbar (No Print) -->
+    <div class="no-print card border rounded-3 shadow-xs bg-white mb-3">
+        <div class="card-body p-2 px-2.5">
+            <div class="row g-2 align-items-center">
+                <!-- Date Presets -->
+                <div class="col-lg-5 col-md-12">
+                    <div class="btn-group btn-group-sm w-100 p-0.5 bg-light border rounded-2" role="group">
+                        <button type="button" class="btn btn-sm py-0.5 border-0 @(datePreset == "today" ? "btn-danger shadow-xs fw-semibold" : "btn-light text-secondary")" style="border-radius: 4px; font-size: 0.75rem;" @onclick="@(() => SelectDatePreset("today"))">Today</button>
+                        <button type="button" class="btn btn-sm py-0.5 border-0 @(datePreset == "yesterday" ? "btn-danger shadow-xs fw-semibold" : "btn-light text-secondary")" style="border-radius: 4px; font-size: 0.75rem;" @onclick="@(() => SelectDatePreset("yesterday"))">Yesterday</button>
+                        <button type="button" class="btn btn-sm py-0.5 border-0 @(datePreset == "week" ? "btn-danger shadow-xs fw-semibold" : "btn-light text-secondary")" style="border-radius: 4px; font-size: 0.75rem;" @onclick="@(() => SelectDatePreset("week"))">Week</button>
+                        <button type="button" class="btn btn-sm py-0.5 border-0 @(datePreset == "month" ? "btn-danger shadow-xs fw-semibold" : "btn-light text-secondary")" style="border-radius: 4px; font-size: 0.75rem;" @onclick="@(() => SelectDatePreset("month"))">Month</button>
+                        <button type="button" class="btn btn-sm py-0.5 border-0 @(datePreset == "all" ? "btn-danger shadow-xs fw-semibold" : "btn-light text-secondary")" style="border-radius: 4px; font-size: 0.75rem;" @onclick="@(() => SelectDatePreset("all"))">All</button>
+                        <button type="button" class="btn btn-sm py-0.5 border-0 @(datePreset == "custom" ? "btn-danger shadow-xs fw-semibold" : "btn-light text-secondary")" style="border-radius: 4px; font-size: 0.75rem;" @onclick="@(() => SelectDatePreset("custom"))">Custom</button>
+                    </div>
+                </div>
+
+                <!-- Custom Range Inputs (if custom chosen) -->
+                @if (datePreset == "custom")
+                {
+                    <div class="col-lg-3 col-md-6 d-flex gap-1">
+                        <input type="date" class="form-control form-control-sm" @bind="customDateFrom" @bind:after="ApplyFilters" />
+                        <span class="align-self-center text-muted small">to</span>
+                        <input type="date" class="form-control form-control-sm" @bind="customDateTo" @bind:after="ApplyFilters" />
+                    </div>
+                }
+
+                <!-- Category Filter -->
+                <div class="col-lg-@(datePreset == "custom" ? "2" : "4") col-md-6">
+                    <select class="form-select form-select-sm" @bind="selectedCategory" @bind:after="ApplyFilters">
+                        <option value="">All Categories</option>
+                        @foreach (var cat in AvailableCategories)
+                        {
+                            <option value="@cat">@cat</option>
+                        }
+                    </select>
+                </div>
+
+                <!-- Search Input -->
+                <div class="col-lg-@(datePreset == "custom" ? "2" : "3") col-md-12">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-light border-end-0 py-1"><i class="bi bi-search text-muted small"></i></span>
+                        <input type="text" class="form-control form-control-sm border-start-0" placeholder="Search Paid To / Notes..." @bind="searchQuery" @bind:event="oninput" @bind:after="ApplyFilters" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Expenses Table Card -->
+    <div class="card border rounded-3 shadow-xs bg-white overflow-hidden mb-4">
+        <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
+            <span class="fw-semibold text-dark small text-uppercase" style="letter-spacing: 0.5px; font-size: 0.75rem;">
+                Expense Records (@filteredExpenses.Count)
+            </span>
+            <div class="font-monospace fw-bold text-danger small">
+                Total: Rs. @filteredExpensesTotal.ToString("N0")
+            </div>
+        </div>
+
+        <div class="card-body p-0">
+            @if (isLoading)
+            {
+                <div class="text-center py-4">
+                    <div class="spinner-border text-danger spinner-border-sm" role="status"></div>
+                    <div class="mt-2 text-secondary small">Loading expense ledger...</div>
+                </div>
+            }
+            else if (!filteredExpenses.Any())
+            {
+                <div class="text-center py-4 text-muted">
+                    <i class="bi bi-wallet2 text-muted opacity-50 mb-2" style="font-size: 1.75rem;"></i>
+                    <h6 class="fw-semibold text-secondary mt-1">No Expenses Found</h6>
+                    <div class="small">No expense entries match your selected period or category filter.</div>
+                    <button class="btn btn-sm btn-outline-danger mt-2" @onclick="OpenAddModal">
+                        <i class="bi bi-plus-circle me-1"></i> Add First Expense
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm table-compact table-hover align-middle mb-0">
+                        <thead class="table-light small text-uppercase text-secondary" style="font-size: 0.68rem;">
+                            <tr>
+                                <th class="ps-3" style="width: 170px;">Date & Time</th>
+                                <th style="width: 200px;">Category</th>
+                                <th style="width: 180px;">Paid To</th>
+                                <th>Notes / Description</th>
+                                <th class="text-end" style="width: 140px;">Amount</th>
+                                <th class="text-center pe-3 no-print" style="width: 90px;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var exp in filteredExpenses)
+                            {
+                                <tr>
+                                    <td class="ps-3 text-nowrap">
+                                        <span class="fw-semibold text-dark">@exp.Date.ToString("dd MMM yyyy")</span>
+                                        <span class="text-muted ms-1" style="font-size: 0.70rem;">@exp.Date.ToString("hh:mm tt")</span>
+                                    </td>
+                                    <td>
+                                        <span class="badge @GetCategoryBadgeClass(exp.Category)">
+                                            @exp.Category
+                                        </span>
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(exp.PaidTo))
+                                        {
+                                            <span class="fw-semibold text-dark">@exp.PaidTo</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted fst-italic small">—</span>
+                                        }
+                                    </td>
+                                    <td class="small text-secondary text-truncate" style="max-width: 280px;" title="@exp.Notes">
+                                        @(exp.Notes ?? "—")
+                                    </td>
+                                    <td class="text-end">
+                                        <span class="fw-bold font-monospace text-danger">Rs. @exp.Amount.ToString("N0")</span>
+                                    </td>
+                                    <td class="text-center pe-3 no-print">
+                                        <div class="btn-group btn-group-sm">
+                                            <button class="btn btn-outline-secondary py-0.5 px-1.5" title="Edit Expense" @onclick="@(() => OpenEditModal(exp))">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="btn btn-outline-danger py-0.5 px-1.5" title="Delete Expense" @onclick="@(() => ConfirmDelete(exp))">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot class="table-light">
+                            <tr>
+                                <th colspan="4" class="ps-3 text-uppercase small text-dark fw-bold" style="font-size: 0.72rem;">Total Expenses (@GetFilterPeriodLabel())</th>
+                                <th class="text-end fw-bold font-monospace text-danger">Rs. @filteredExpensesTotal.ToString("N0")</th>
+                                <th class="no-print"></th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Print Footer (Print Only) -->
+    <div class="d-none d-print-block mt-5 pt-4">
+        <div class="row">
+            <div class="col-6 text-center">
+                <div class="border-top border-dark pt-1 mx-4 fw-bold">Cashier / Munshi Signature</div>
+            </div>
+            <div class="col-6 text-center">
+                <div class="border-top border-dark pt-1 mx-4 fw-bold">Authorized Signature (Nadeem Bhai)</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Modal: Log / Edit Expense (No Print) -->
+@if (showModal)
+{
+    <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-light py-2 px-3">
+                    <h6 class="modal-title fw-bold text-dark">
+                        <i class="bi @(isEditing ? "bi-pencil-square" : "bi-plus-circle") text-danger me-2"></i>
+                        @(isEditing ? "Edit Expense Entry" : "Log Daily Shop Expense")
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body p-3">
+                    @if (!string.IsNullOrEmpty(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small mb-3">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i> @modalError
+                        </div>
+                    }
+
+                    <!-- 1. Quick Category Pills -->
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-bold text-secondary text-uppercase mb-0">Select Category</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-danger small fw-semibold" @onclick="ToggleNewCategoryInput">
+                            <i class="bi @(showNewCategoryInput ? "bi-x-circle" : "bi-plus-circle") me-1"></i>@(showNewCategoryInput ? "Cancel New" : "+ New Category")
+                        </button>
+                    </div>
+
+                    @if (showNewCategoryInput)
+                    {
+                        <div class="input-group input-group-sm mb-2">
+                            <input type="text" class="form-control" placeholder="Enter new category name..." @bind="newCategoryName" @onkeyup="HandleNewCategoryKeyUp" />
+                            <button type="button" class="btn btn-outline-danger fw-semibold" @onclick="AddNewCategory">Add &amp; Select</button>
+                        </div>
+                    }
+
+                    <div class="d-flex flex-wrap gap-1 mb-2">
+                        <button type="button" class="btn btn-sm @(currentExpense.Category == "Tea & Refreshments" ? "btn-warning text-dark fw-bold" : "btn-light border") expense-pill-btn" @onclick="@(() => currentExpense.Category = "Tea & Refreshments")">
+                            ☕ Tea & Refreshments
+                        </button>
+                        <button type="button" class="btn btn-sm @(currentExpense.Category == "Suzuki Carriage / Freight" ? "btn-primary fw-bold" : "btn-light border") expense-pill-btn" @onclick="@(() => currentExpense.Category = "Suzuki Carriage / Freight")">
+                            🚚 Suzuki Freight
+                        </button>
+                        <button type="button" class="btn btn-sm @(currentExpense.Category == "Staff" ? "btn-info text-dark fw-bold" : "btn-light border") expense-pill-btn" @onclick="@(() => currentExpense.Category = "Staff")">
+                            👷 Staff
+                        </button>
+                        <button type="button" class="btn btn-sm @(currentExpense.Category == "Packaging Tape & Stationery" ? "btn-secondary text-white fw-bold" : "btn-light border") expense-pill-btn" @onclick="@(() => currentExpense.Category = "Packaging Tape & Stationery")">
+                            📦 Tape & Packing
+                        </button>
+                        <button type="button" class="btn btn-sm @(currentExpense.Category == "Shop Rent & Utilities" ? "btn-danger fw-bold" : "btn-light border") expense-pill-btn" @onclick="@(() => currentExpense.Category = "Shop Rent & Utilities")">
+                            💡 Rent & Electricity
+                        </button>
+                        <button type="button" class="btn btn-sm @(currentExpense.Category == "Vehicle Fuel / Maintenance" ? "btn-dark fw-bold" : "btn-light border") expense-pill-btn" @onclick="@(() => currentExpense.Category = "Vehicle Fuel / Maintenance")">
+                            ⛽ Fuel / Delivery
+                        </button>
+                    </div>
+
+                    <!-- Category Dropdown fallback -->
+                    <select class="form-select form-select-sm mb-3" @bind="currentExpense.Category">
+                        @foreach (var cat in AvailableCategories)
+                        {
+                            <option value="@cat">@cat</option>
+                        }
+                    </select>
+
+                    <!-- 2. Amount Input & Quick Fill Pills -->
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary text-uppercase mb-1">
+                            Amount (Rs.) <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light fw-bold text-dark">Rs.</span>
+                            <input type="number" step="1" min="1" class="form-control form-control-lg fw-bold font-monospace text-danger" placeholder="0" @bind="currentExpense.Amount" autofocus />
+                        </div>
+                        <div class="d-flex flex-wrap gap-1 mt-1">
+                            <button type="button" class="btn btn-outline-secondary quick-amount-btn" @onclick="@(() => AddAmount(100))">+100</button>
+                            <button type="button" class="btn btn-outline-secondary quick-amount-btn" @onclick="@(() => AddAmount(200))">+200</button>
+                            <button type="button" class="btn btn-outline-secondary quick-amount-btn" @onclick="@(() => AddAmount(500))">+500</button>
+                            <button type="button" class="btn btn-outline-secondary quick-amount-btn" @onclick="@(() => AddAmount(1000))">+1,000</button>
+                            <button type="button" class="btn btn-outline-secondary quick-amount-btn" @onclick="@(() => AddAmount(2500))">+2,500</button>
+                            <button type="button" class="btn btn-outline-secondary quick-amount-btn" @onclick="@(() => AddAmount(5000))">+5,000</button>
+                            <button type="button" class="btn btn-link text-danger p-0 ms-auto small text-decoration-none" @onclick="@(() => currentExpense.Amount = 0)">Clear</button>
+                        </div>
+                    </div>
+
+                    <!-- 3. Date & Paid To -->
+                    <div class="row g-2 mb-3">
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1">Date</label>
+                            <input type="date" class="form-control form-control-sm" @bind="expenseDateOnly" />
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1">Paid To (Beneficiary)</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="e.g. Rashid Suzuki, Tea Stall" @bind="currentExpense.PaidTo" />
+                        </div>
+                    </div>
+
+                    <!-- 4. Notes -->
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase mb-1">Notes / Purpose (Optional)</label>
+                        <input type="text" class="form-control form-control-sm" placeholder="e.g. 10 cartons delivery to Samanabad / 2 brown tape rolls" @bind="currentExpense.Notes" />
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseModal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-danger px-4 fw-bold" @onclick="SaveExpense" disabled="@isSaving">
+                        @if (isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        @(isEditing ? "Update Expense" : "Save Expense (Enter)")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal: Confirm Delete (No Print) -->
+@if (expenseToDelete != null)
+{
+    <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-body text-center p-4">
+                    <i class="bi bi-trash text-danger fs-1 mb-2"></i>
+                    <h6 class="fw-bold text-dark">Delete Expense Entry?</h6>
+                    <p class="small text-muted mb-3">
+                        Are you sure you want to delete <strong>@expenseToDelete.Category</strong> of 
+                        <strong class="text-danger">Rs. @expenseToDelete.Amount.ToString("N0")</strong>?
+                    </p>
+                    <div class="d-flex justify-content-center gap-2">
+                        <button class="btn btn-sm btn-outline-secondary px-3" @onclick="@(() => expenseToDelete = null)">Cancel</button>
+                        <button class="btn btn-sm btn-danger px-3 fw-bold" @onclick="ExecuteDelete">Delete</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Expense> allExpenses = new();
+    private List<Expense> filteredExpenses = new();
+    private bool isLoading = true;
+    private bool isSaving = false;
+
+    // Filters
+    private string datePreset = "month";
+    private DateTime customDateFrom = DateTime.Today.AddDays(-30);
+    private DateTime customDateTo = DateTime.Today;
+    private string selectedCategory = "";
+    private string searchQuery = "";
+
+    // KPIs
+    private decimal todayExpenses = 0m;
+    private int todayCount = 0;
+    private decimal monthExpenses = 0m;
+    private int monthCount = 0;
+    private decimal filteredExpensesTotal = 0m;
+    private string topCategoryName = "None";
+    private decimal topCategoryAmount = 0m;
+    private decimal topCategoryPct = 0m;
+
+    // Modal state
+    private bool showModal = false;
+    private bool isEditing = false;
+    private Expense currentExpense = new();
+    private DateTime expenseDateOnly = DateTime.Today;
+    private string modalError = "";
+    private Expense? expenseToDelete = null;
+
+    private static readonly string[] DefaultCategories = new[]
+    {
+        "Tea & Refreshments",
+        "Staff",
+        "Suzuki Carriage / Freight",
+        "Shop Rent & Utilities",
+        "Packaging Tape & Stationery",
+        "Vehicle Fuel / Maintenance",
+        "Repair & Maintenance",
+        "Miscellaneous"
+    };
+
+    private List<string> customCategories = new();
+    private bool showNewCategoryInput = false;
+    private string newCategoryName = "";
+
+    private IEnumerable<string> AvailableCategories =>
+        DefaultCategories
+            .Concat(customCategories)
+            .Concat(allExpenses.Select(e => e.Category))
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c);
+
+    private void ToggleNewCategoryInput()
+    {
+        showNewCategoryInput = !showNewCategoryInput;
+        newCategoryName = "";
+    }
+
+    private void AddNewCategory()
+    {
+        var trimmed = newCategoryName?.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            if (!customCategories.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            {
+                customCategories.Add(trimmed);
+            }
+            currentExpense.Category = trimmed;
+            showNewCategoryInput = false;
+            newCategoryName = "";
+        }
+    }
+
+    private void HandleNewCategoryKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            AddNewCategory();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadExpensesAsync();
+    }
+
+    private async Task LoadExpensesAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            allExpenses = await db.Expenses
+                .OrderByDescending(e => e.Date)
+                .ThenByDescending(e => e.Id)
+                .ToListAsync();
+
+            ComputeGlobalKPIs();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading expenses: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ComputeGlobalKPIs()
+    {
+        var today = DateTime.Today;
+        var firstOfMonth = new DateTime(today.Year, today.Month, 1);
+
+        var todayList = allExpenses.Where(e => e.Date.Date == today).ToList();
+        todayExpenses = todayList.Sum(e => e.Amount);
+        todayCount = todayList.Count;
+
+        var monthList = allExpenses.Where(e => e.Date >= firstOfMonth && e.Date < firstOfMonth.AddMonths(1)).ToList();
+        monthExpenses = monthList.Sum(e => e.Amount);
+        monthCount = monthList.Count;
+
+        topCategoryName = "None";
+        topCategoryAmount = 0m;
+        topCategoryPct = 0m;
+
+        // Top Category across current month (or all if month empty)
+        var basis = monthList.Any() ? monthList : allExpenses;
+        if (basis.Any())
+        {
+            var top = basis.GroupBy(e => e.Category)
+                .Select(g => new { Category = g.Key, Total = g.Sum(x => x.Amount) })
+                .OrderByDescending(x => x.Total)
+                .FirstOrDefault();
+
+            if (top != null && top.Total > 0)
+            {
+                topCategoryName = top.Category;
+                topCategoryAmount = top.Total;
+                var totalBasis = basis.Sum(e => e.Amount);
+                topCategoryPct = totalBasis > 0 ? (top.Total / totalBasis) * 100m : 0m;
+            }
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        var query = allExpenses.AsEnumerable();
+
+        // 1. Date filter
+        var now = DateTime.Today;
+        query = datePreset switch
+        {
+            "today" => query.Where(e => e.Date.Date == now),
+            "yesterday" => query.Where(e => e.Date.Date == now.AddDays(-1)),
+            "week" => query.Where(e => e.Date.Date >= now.AddDays(-(int)now.DayOfWeek + (int)DayOfWeek.Monday)),
+            "month" => query.Where(e => e.Date.Year == now.Year && e.Date.Month == now.Month),
+            "custom" => query.Where(e => e.Date.Date >= customDateFrom.Date && e.Date.Date <= customDateTo.Date),
+            _ => query // "all"
+        };
+
+        // 2. Category filter
+        if (!string.IsNullOrWhiteSpace(selectedCategory))
+        {
+            query = query.Where(e => e.Category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 3. Search query (Paid To or Notes)
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var q = searchQuery.Trim().ToLower();
+            query = query.Where(e => 
+                (e.PaidTo != null && e.PaidTo.ToLower().Contains(q)) ||
+                (e.Notes != null && e.Notes.ToLower().Contains(q)) ||
+                e.Category.ToLower().Contains(q)
+            );
+        }
+
+        filteredExpenses = query.ToList();
+        filteredExpensesTotal = filteredExpenses.Sum(e => e.Amount);
+    }
+
+    private void SelectDatePreset(string preset)
+    {
+        datePreset = preset;
+        if (preset == "custom")
+        {
+            customDateFrom = DateTime.Today.AddDays(-30);
+            customDateTo = DateTime.Today;
+        }
+        ApplyFilters();
+    }
+
+    private string GetFilterPeriodLabel()
+    {
+        return datePreset switch
+        {
+            "today" => $"Today ({DateTime.Today:dd MMM yyyy})",
+            "yesterday" => $"Yesterday ({DateTime.Today.AddDays(-1):dd MMM yyyy})",
+            "week" => "This Week",
+            "month" => DateTime.Today.ToString("MMMM yyyy"),
+            "custom" => $"{customDateFrom:dd MMM yyyy} – {customDateTo:dd MMM yyyy}",
+            _ => "All Time"
+        };
+    }
+
+    private string GetCategoryBadgeClass(string cat)
+    {
+        return cat switch
+        {
+            "Tea & Refreshments" or "Chai / Refreshments" => "bg-warning-subtle text-warning-emphasis",
+            "Suzuki Carriage / Freight" => "bg-primary-subtle text-primary",
+            "Staff" or "Staff Daily Wages / Salaries" or "Staff Rozina / Salaries" => "bg-info-subtle text-dark",
+            "Shop Rent & Utilities" => "bg-danger-subtle text-danger",
+            "Packaging Tape & Stationery" => "bg-secondary-subtle text-secondary-emphasis",
+            "Vehicle Fuel / Maintenance" => "bg-dark text-white",
+            "Repair & Maintenance" => "bg-light text-dark border",
+            _ => "bg-secondary-subtle text-dark"
+        };
+    }
+
+    private void OpenAddModal()
+    {
+        isEditing = false;
+        currentExpense = new Expense
+        {
+            Date = DateTime.Now,
+            Category = "Tea & Refreshments",
+            Amount = 0
+        };
+        expenseDateOnly = DateTime.Today;
+        modalError = "";
+        showModal = true;
+    }
+
+    private void OpenEditModal(Expense exp)
+    {
+        isEditing = true;
+        currentExpense = new Expense
+        {
+            Id = exp.Id,
+            Date = exp.Date,
+            Category = exp.Category,
+            Amount = exp.Amount,
+            PaidTo = exp.PaidTo,
+            Notes = exp.Notes,
+            CreatedAt = exp.CreatedAt
+        };
+        expenseDateOnly = exp.Date.Date;
+        modalError = "";
+        showModal = true;
+    }
+
+    private void AddAmount(decimal add)
+    {
+        currentExpense.Amount += add;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        modalError = "";
+    }
+
+    private async Task SaveExpense()
+    {
+        currentExpense.Amount = Math.Max(0m, currentExpense.Amount);
+        if (currentExpense.Amount <= 0)
+        {
+            modalError = "Please enter a valid expense amount greater than Rs. 0.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(currentExpense.Category))
+        {
+            modalError = "Please select an expense category.";
+            return;
+        }
+
+        isSaving = true;
+        modalError = "";
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            // Preserve current time component if on today
+            var time = (currentExpense.Date.Date == expenseDateOnly) ? currentExpense.Date.TimeOfDay : DateTime.Now.TimeOfDay;
+            currentExpense.Date = expenseDateOnly.Date.Add(time);
+
+            if (isEditing)
+            {
+                var existing = await db.Expenses.FindAsync(currentExpense.Id);
+                if (existing != null)
+                {
+                    existing.Date = currentExpense.Date;
+                    existing.Category = currentExpense.Category;
+                    existing.Amount = currentExpense.Amount;
+                    existing.PaidTo = currentExpense.PaidTo;
+                    existing.Notes = currentExpense.Notes;
+                    await db.SaveChangesAsync();
+                }
+            }
+            else
+            {
+                currentExpense.CreatedAt = DateTime.Now;
+                await db.Expenses.AddAsync(currentExpense);
+                await db.SaveChangesAsync();
+            }
+
+            showModal = false;
+            await LoadExpensesAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = $"Error saving expense: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void ConfirmDelete(Expense exp)
+    {
+        expenseToDelete = exp;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (expenseToDelete == null) return;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            var existing = await db.Expenses.FindAsync(expenseToDelete.Id);
+            if (existing != null)
+            {
+                db.Expenses.Remove(existing);
+                await db.SaveChangesAsync();
+            }
+            expenseToDelete = null;
+            await LoadExpensesAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting expense: {ex.Message}");
+        }
+    }
+
+    private async Task PrintSheet()
+    {
+        await JSRuntime.InvokeVoidAsync("window.print");
+    }
+}

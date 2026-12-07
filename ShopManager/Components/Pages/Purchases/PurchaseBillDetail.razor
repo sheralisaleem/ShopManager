@@ -1,0 +1,435 @@
+@page "/purchases/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<style>
+    @@media print {
+        header, .d-flex.flex-column.flex-shrink-0, .no-print, .btn, nav {
+            display: none !important;
+        }
+        html, body {
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: white !important;
+            font-size: 13px !important;
+            color: black !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        body > div.d-flex {
+            display: block !important;
+        }
+        main {
+            background-color: white !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            min-height: auto !important;
+            display: block !important;
+        }
+        .container-fluid {
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .bill-box {
+            box-shadow: none !important;
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 255mm !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+        }
+        .bill-body {
+            flex: 1 0 auto !important;
+        }
+        .bill-footer {
+            margin-top: auto !important;
+            padding-bottom: 5mm !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        @@page {
+            size: A4 portrait;
+            margin: 12mm;
+        }
+        .table-bordered th, .table-bordered td {
+            border-color: #333 !important;
+        }
+    }
+
+    .bill-box {
+        max-width: 850px;
+        min-height: 850px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .bill-body {
+        flex: 1 0 auto;
+    }
+    .bill-footer {
+        margin-top: auto;
+    }
+</style>
+
+<!-- Action Buttons Bar (Screen Only) -->
+<div class="no-print d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex align-items-center gap-2">
+        <a href="/purchases" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> All Purchase Bills
+        </a>
+        <a href="/purchases/new" class="btn btn-outline-primary">
+            <i class="bi bi-plus-circle me-1"></i> New Purchase
+        </a>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        @if (bill != null)
+        {
+            <button type="button" class="btn btn-outline-danger d-flex align-items-center gap-1" @onclick="() => showDeleteModal = true">
+                <i class="bi bi-trash"></i> Void / Delete Bill
+            </button>
+        }
+        <button type="button" class="btn btn-success btn-lg px-4 d-flex align-items-center gap-2" onclick="window.print()">
+            <i class="bi bi-printer-fill fs-5"></i> Print A4 Bill
+        </button>
+    </div>
+</div>
+
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger no-print">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="text-center py-5 no-print">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="text-muted mt-2">Loading purchase bill details...</div>
+    </div>
+}
+else if (bill != null)
+{
+    <!-- Printable A4 Sheet -->
+    <div class="bill-box card shadow-sm border p-4 p-md-5">
+        <div class="bill-body">
+            <!-- Header -->
+            <div class="row border-bottom pb-3 mb-4 align-items-center">
+                <div class="col-7">
+                    <img src="/images/logo.png" alt="Nadeem Traders" style="height: 65px; width: auto; max-width: 100%;" class="d-block mb-2" />
+                    <div class="text-secondary small">
+                        <span class="text-nowrap"><i class="bi bi-whatsapp text-success me-1"></i><strong>0324-4166322</strong></span>
+                        <span class="mx-2 text-muted">|</span>
+                        <span class="text-nowrap"><i class="bi bi-telephone me-1"></i><strong>0319-8794064</strong></span><br />
+                        <span class="text-muted"><i class="bi bi-geo-alt me-1"></i>Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore</span>
+                    </div>
+                </div>
+                <div class="col-5 text-end">
+                    <h3 class="fw-bold text-uppercase text-secondary mb-1">Goods Received Note</h3>
+                    <div class="fs-5 fw-bold font-monospace text-primary d-flex align-items-center justify-content-end gap-2">
+                        <span>#BILL-@bill.Id.ToString("D5")</span>
+                        <span class="no-print">
+                            @if (bill.Status == PaymentStatus.Paid)
+                            {
+                                <span class="badge bg-success-subtle text-success border border-success-subtle fw-normal fs-6">Paid</span>
+                            }
+                            else if (bill.Status == PaymentStatus.Partial)
+                            {
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-normal fs-6">Partial</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle fw-normal fs-6">Credit</span>
+                            }
+                        </span>
+                    </div>
+                    <div class="small text-muted mt-1">
+                        <strong>Date:</strong> @bill.Date.ToString("dd MMM yyyy")<br />
+                        @if (!string.IsNullOrWhiteSpace(bill.ReferenceNo))
+                        {
+                            <span><strong>Supplier Ref / Bilty:</strong> @bill.ReferenceNo<br /></span>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Supplier Info Box -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="p-3 bg-light rounded border">
+                        <div class="text-muted small fw-bold text-uppercase mb-1">Supplier / Factory Details:</div>
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="fs-5 fw-bold text-dark">@(bill.Vendor?.Name ?? "Supplier")</div>
+                                @if (!string.IsNullOrWhiteSpace(bill.Vendor?.Address))
+                                {
+                                    <div class="text-secondary small mt-1">
+                                        <i class="bi bi-geo-alt me-1"></i>@bill.Vendor.Address
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(bill.Vendor?.Phone))
+                                {
+                                    <div class="text-secondary small">
+                                        <i class="bi bi-telephone me-1"></i>@bill.Vendor.Phone
+                                    </div>
+                                }
+                            </div>
+                            <div class="text-end">
+                                <span class="badge bg-secondary-subtle text-secondary border px-3 py-2 fs-6">
+                                    <i class="bi bi-truck me-1"></i>Inward Stock Receipt
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Items Table -->
+            <div class="table-responsive mb-4">
+                <table class="table table-bordered align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="text-center" style="width: 5%;">#</th>
+                            <th style="width: 40%;">Product Description</th>
+                            <th class="text-center" style="width: 15%;">Packing</th>
+                            <th class="text-center" style="width: 18%;">Quantity Inward</th>
+                            <th class="text-end" style="width: 12%;">Cost / Pc (Rs)</th>
+                            <th class="text-end" style="width: 15%;">Amount (Rs)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{ int rowNum = 1; }
+                        @foreach (var item in bill.Items)
+                        {
+                            var prod = item.Product;
+                            int factor = prod?.PiecesPerCarton ?? 1;
+                            int cartons = factor > 1 ? item.QuantityPieces / factor : 0;
+                            int loose = factor > 1 ? item.QuantityPieces % factor : item.QuantityPieces;
+                            decimal lineTotal = item.QuantityPieces * item.UnitCost;
+
+                            <tr>
+                                <td class="text-center text-muted small">@rowNum</td>
+                                <td>
+                                    <div class="fw-bold text-dark">@(prod?.Name ?? "Product")</div>
+                                    @if (!string.IsNullOrWhiteSpace(prod?.Sku))
+                                    {
+                                        <span class="text-muted small font-monospace">SKU: @prod.Sku</span>
+                                    }
+                                </td>
+                                <td class="text-center small">
+                                    @if (factor > 1)
+                                    {
+                                        <span>@factor pcs/ctn</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">Single pcs</span>
+                                    }
+                                </td>
+                                <td class="text-center">
+                                    @if (factor > 1 && cartons > 0)
+                                    {
+                                        <div class="fw-bold">@cartons ctn @(loose > 0 ? $"+ {loose} pcs" : "")</div>
+                                        <div class="text-muted small">(@item.QuantityPieces pcs total)</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="fw-bold">@item.QuantityPieces pcs</div>
+                                    }
+                                </td>
+                                <td class="text-end font-monospace">
+                                    Rs. @item.UnitCost.ToString("N2")
+                                </td>
+                                <td class="text-end fw-bold text-dark font-monospace">
+                                    Rs. @lineTotal.ToString("N2")
+                                </td>
+                            </tr>
+                            rowNum++;
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Totals & Notes -->
+            <div class="row mb-4 align-items-stretch">
+                <div class="col-7 pe-md-3">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="fw-bold text-uppercase text-secondary small mb-2">Remarks / Notes:</div>
+                        <div class="small text-muted mb-0" style="line-height: 1.6;">
+                            @(string.IsNullOrWhiteSpace(bill.Notes) ? "Goods received in full and inspected at Nadeem Traders warehouse depot." : bill.Notes)
+                        </div>
+                    </div>
+                </div>
+                <div class="col-5 ps-md-3">
+                    <div class="border rounded p-3 bg-light h-100 d-flex flex-column justify-content-center">
+                        <table class="table table-sm table-borderless mb-0">
+                            <tbody>
+                                <tr>
+                                    <td class="text-secondary fw-semibold py-2">Total Bill Amount:</td>
+                                    <td class="text-end fw-bold py-2 text-dark font-monospace">Rs. @bill.Total.ToString("N2")</td>
+                                </tr>
+                                <tr class="border-top">
+                                    <td class="text-secondary fw-semibold py-2">Amount Paid (Disbursed):</td>
+                                    <td class="text-end fw-bold text-success py-2 font-monospace">Rs. @bill.AmountPaid.ToString("N2")</td>
+                                </tr>
+                                <tr class="border-top">
+                                    <td class="text-secondary fw-semibold py-2">Payable Balance:</td>
+                                    <td class="text-end fw-bold text-dark py-2 font-monospace">Rs. @bill.OutstandingAmount.ToString("N2")</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div> <!-- End bill-body -->
+
+        <!-- Footer Signatures (Pinned to bottom) -->
+        <div class="bill-footer row pt-4 mt-auto text-center text-secondary small">
+            <div class="col-4">
+                <div class="border-top border-dark pt-2 mx-3 fw-semibold text-dark">Received By (Store)</div>
+            </div>
+            <div class="col-4 d-flex align-items-end justify-content-center pb-2">
+                <div class="text-muted fst-italic" style="font-size: 0.85rem;">Stock verified & entered into system</div>
+            </div>
+            <div class="col-4">
+                <div class="border-top border-dark pt-2 mx-3 fw-semibold text-dark">Authorized Signature</div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Void / Delete Confirmation Modal -->
+@if (showDeleteModal && bill != null)
+{
+    <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="bi bi-exclamation-triangle-fill me-2"></i>Void & Delete Purchase Bill</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showDeleteModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to void and delete <strong>Bill #BILL-@bill.Id.ToString("D5")</strong>?</p>
+                    <div class="alert alert-warning py-2 small mb-0">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>
+                        <strong>Automatic Stock Reversal:</strong> All @bill.Items.Sum(i => i.QuantityPieces) pieces across @bill.Items.Count items will be removed from product stock inventory.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => showDeleteModal = false">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteBillAsync" disabled="@isDeleting">
+                        @if (isDeleting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Deducting stock & deleting...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-trash me-1"></i>
+                            <span>Confirm Void & Delete</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private PurchaseBill? bill;
+    private bool isLoading = true;
+    private bool showDeleteModal = false;
+    private bool isDeleting = false;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            bill = await db.PurchaseBills
+                .Include(b => b.Vendor)
+                .Include(b => b.Items)
+                    .ThenInclude(i => i.Product)
+                .FirstOrDefaultAsync(b => b.Id == Id);
+
+            if (bill == null)
+            {
+                errorMessage = $"Purchase Bill #{Id} was not found.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading purchase bill: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteBillAsync()
+    {
+        if (bill == null) return;
+        isDeleting = true;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            using var transaction = await db.Database.BeginTransactionAsync();
+
+            var b = await db.PurchaseBills
+                .Include(x => x.Items)
+                .FirstOrDefaultAsync(x => x.Id == bill.Id);
+
+            if (b != null)
+            {
+                bool hasReturns = await db.PurchaseReturns.AnyAsync(r => r.PurchaseBillId == b.Id);
+                if (hasReturns)
+                {
+                    errorMessage = $"Cannot void/delete Purchase Bill #BILL-{b.Id:D5} because it has associated Vendor Returns (Debit Notes). Please remove associated returns first.";
+                    showDeleteModal = false;
+                    return;
+                }
+
+                // Reverse stock
+                foreach (var item in b.Items)
+                {
+                    var prod = await db.Products.FindAsync(item.ProductId);
+                    if (prod != null)
+                    {
+                        prod.StockPieces = Math.Max(0, prod.StockPieces - item.QuantityPieces);
+                    }
+                }
+
+                db.PurchaseBillItems.RemoveRange(b.Items);
+                db.PurchaseBills.Remove(b);
+
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                Navigation.NavigateTo("/purchases");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to delete purchase bill: {ex.Message}";
+            showDeleteModal = false;
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+}

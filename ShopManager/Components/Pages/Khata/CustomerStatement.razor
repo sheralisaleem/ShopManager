@@ -1,0 +1,742 @@
+@page "/customers/{Id:int}/khata"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject ShopSettingsService SettingsService
+
+<style>
+    @@media print {
+        header, .no-print, .btn, nav, aside, .sidebar {
+            display: none !important;
+        }
+        main {
+            background-color: white !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            min-height: auto !important;
+        }
+        .container-fluid {
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .statement-box {
+            box-shadow: none !important;
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+        }
+        @@page {
+            size: A4 portrait;
+            margin: 10mm;
+        }
+        body {
+            background: white !important;
+            font-size: 12px !important;
+            color: black !important;
+        }
+        .table-bordered th, .table-bordered td {
+            border-color: #444 !important;
+        }
+    }
+
+    .statement-box {
+        max-width: 960px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 8px;
+    }
+</style>
+
+<!-- Action Buttons Bar (Screen Only) -->
+<div class="no-print d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div class="d-flex align-items-center gap-2">
+        <a href="/customers" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Customers &amp; Ledgers
+        </a>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-success d-flex align-items-center gap-1 shadow-sm" @onclick="OpenPaymentModal">
+            <i class="bi bi-cash-coin"></i> Receive Payment
+        </button>
+        <a href="/pos" class="btn btn-outline-primary d-flex align-items-center gap-1">
+            <i class="bi bi-cart3"></i> New Sale (POS)
+        </a>
+        @if (customer != null && !string.IsNullOrWhiteSpace(customer.Phone) && closingBalance > 0)
+        {
+            <a href="https://wa.me/@GetCleanPhone(customer.Phone)?text=@Uri.EscapeDataString(GetWhatsAppStatementMessage())" 
+               target="_blank" class="btn btn-outline-success d-flex align-items-center gap-1" title="Share balance on WhatsApp">
+                <i class="bi bi-whatsapp"></i> WhatsApp
+            </a>
+        }
+        <button type="button" class="btn btn-primary d-flex align-items-center gap-1" onclick="window.print()">
+            <i class="bi bi-printer-fill"></i> Print Statement
+        </button>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5 no-print">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="text-muted mt-2">Loading customer ledger statement...</div>
+    </div>
+}
+else if (customer == null)
+{
+    <div class="alert alert-warning no-print">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>Customer not found.
+    </div>
+}
+else
+{
+    <!-- Screen Filter Bar -->
+    <div class="card shadow-sm border-0 mb-3 bg-white no-print">
+        <div class="card-body p-3">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted mb-1">Period Filter:</label>
+                    <select class="form-select form-select-sm" @bind="periodPreset" @bind:after="ApplyPeriodPreset">
+                        <option value="all">All Time History</option>
+                        <option value="this_month">This Month</option>
+                        <option value="last_30">Last 30 Days</option>
+                        <option value="custom">Custom Date Range</option>
+                    </select>
+                </div>
+                @if (periodPreset == "custom")
+                {
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold text-muted mb-1">From Date:</label>
+                        <input type="date" class="form-control form-control-sm" @bind="fromDate" @bind:after="RecalculateStatement" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold text-muted mb-1">To Date:</label>
+                        <input type="date" class="form-control form-control-sm" @bind="toDate" @bind:after="RecalculateStatement" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Printable A4 Statement Sheet -->
+    <div class="statement-box card shadow-sm border p-4 p-md-5">
+        <!-- Header / Letterhead -->
+        <div class="row border-bottom pb-3 mb-3 align-items-center">
+            <div class="col-7">
+                @if (shopSetting?.ShowLogoOnPrint == true)
+                {
+                    <img src="/images/logo.png" alt="@(shopSetting?.ShopName ?? "Nadeem Traders")" style="height: 60px; width: auto; max-width: 100%;" class="d-block mb-1" />
+                }
+                else
+                {
+                    <h4 class="fw-bold mb-1 text-dark">@(shopSetting?.ShopName ?? "Nadeem Traders")</h4>
+                }
+                <div class="text-secondary small">
+                    <span><i class="bi bi-whatsapp text-success me-1"></i><strong>@(shopSetting?.WhatsAppNumber ?? "0324-4166322")</strong></span>
+                    @if (!string.IsNullOrWhiteSpace(shopSetting?.Phone2))
+                    {
+                        <span class="mx-2 text-muted">|</span>
+                        <span><i class="bi bi-telephone me-1"></i><strong>@shopSetting.Phone2</strong></span>
+                    }
+                    <br />
+                    <span class="text-muted"><i class="bi bi-geo-alt me-1"></i>@(shopSetting?.Address ?? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore")</span>
+                </div>
+            </div>
+            <div class="col-5 text-end">
+                <h3 class="fw-bold text-uppercase text-secondary mb-1">Account Statement</h3>
+                <div class="badge bg-primary fs-6 px-3 py-1">CUSTOMER LEDGER</div>
+                <div class="small text-muted mt-2">
+                    <strong>Date Printed:</strong> @DateTime.Now.ToString("dd MMM yyyy, hh:mm tt")<br />
+                    <strong>Period:</strong> @(fromDate.HasValue ? fromDate.Value.ToString("dd MMM yyyy") : "Beginning") to @(toDate.HasValue ? toDate.Value.ToString("dd MMM yyyy") : "Today")
+                </div>
+            </div>
+        </div>
+
+        <!-- Customer Profile & Summary Cards -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <div class="p-3 bg-light rounded border h-100">
+                    <div class="text-muted small fw-bold text-uppercase mb-1">Account Holder:</div>
+                    <div class="fs-5 fw-bold text-dark mb-1">@customer.Name</div>
+                    @if (!string.IsNullOrWhiteSpace(customer.Area))
+                    {
+                        <div class="text-primary small mb-1">
+                            <i class="bi bi-pin-map me-1"></i><strong>Area / Market:</strong> @customer.Area
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(customer.Phone))
+                    {
+                        <div class="text-secondary small mb-1">
+                            <i class="bi bi-telephone me-1"></i><strong>Phone:</strong> @customer.Phone
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(customer.Address))
+                    {
+                        <div class="text-secondary small">
+                            <i class="bi bi-geo-alt me-1"></i>@customer.Address
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="p-3 rounded border h-100 @(closingBalance > 0 ? "bg-danger-subtle border-danger-subtle" : "bg-success-subtle border-success-subtle")">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-bold text-uppercase @(closingBalance > 0 ? "text-danger" : "text-success")">
+                            Current Credit Balance
+                        </span>
+                        <span class="badge @(closingBalance > 0 ? "bg-danger" : "bg-success")">
+                            @(closingBalance > 0 ? "BALANCE DUE" : "ACCOUNT CLEAR")
+                        </span>
+                    </div>
+                    <div class="fs-3 fw-bold font-monospace @(closingBalance > 0 ? "text-danger" : "text-success")">
+                        Rs. @closingBalance.ToString("N0")
+                    </div>
+                    <div class="row g-1 mt-2 pt-2 border-top small font-monospace">
+                        <div class="col-4 text-muted">
+                            Opening: <strong>Rs. @openingBalance.ToString("N0")</strong>
+                        </div>
+                        <div class="col-4 text-muted">
+                            Debit (+): <strong>Rs. @periodDebits.ToString("N0")</strong>
+                        </div>
+                        <div class="col-4 text-muted">
+                            Credit (-): <strong>Rs. @periodCredits.ToString("N0")</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Running Statement Table -->
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered align-middle mb-0">
+                <thead class="table-dark small text-uppercase">
+                    <tr>
+                        <th style="width: 105px;">Date</th>
+                        <th style="width: 100px;">Type</th>
+                        <th style="width: 110px;">Ref #</th>
+                        <th>Description / Items</th>
+                        <th class="text-end" style="width: 115px;">Debit (+)</th>
+                        <th class="text-end" style="width: 115px;">Credit (-)</th>
+                        <th class="text-end" style="width: 130px;">Balance (Rs.)</th>
+                    </tr>
+                </thead>
+                <tbody class="font-monospace small">
+                    <!-- Opening Balance Row -->
+                    <tr class="table-light">
+                        <td colspan="4" class="fw-bold font-sans-serif ps-2">
+                            <i class="bi bi-clock-history me-1 text-muted"></i> Opening Balance
+                        </td>
+                        <td class="text-end text-muted">—</td>
+                        <td class="text-end text-muted">—</td>
+                        <td class="text-end fw-bold @(openingBalance > 0 ? "text-danger" : "text-dark")">
+                            Rs. @openingBalance.ToString("N0")
+                        </td>
+                    </tr>
+
+                    @if (!statementRows.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted font-sans-serif">
+                                No transactions recorded in this period.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in statementRows)
+                        {
+                            <tr>
+                                <td>@row.Date.ToString("dd-MMM-yy")</td>
+                                <td>
+                                    @if (row.Type == "Invoice")
+                                    {
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.68rem;">SALE</span>
+                                    }
+                                    else if (row.Type == "CreditNote")
+                                    {
+                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.68rem;">CREDIT NOTE</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.68rem;">PAYMENT</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (row.Type == "Invoice")
+                                    {
+                                        <a href="/invoices/@row.ReferenceId" class="text-decoration-none fw-bold">
+                                            #INV-@row.ReferenceId.ToString("D5")
+                                        </a>
+                                    }
+                                    else if (row.Type == "CreditNote")
+                                    {
+                                        <a href="/returns/customer/@row.ReferenceId" class="text-decoration-none fw-bold text-danger">
+                                            #CRN-@row.ReferenceId.ToString("D5")
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <a href="/khata/receipts/@row.ReferenceId" class="text-decoration-none fw-bold text-success">
+                                            #RCT-@row.ReferenceId.ToString("D5")
+                                        </a>
+                                    }
+                                </td>
+                                <td class="font-sans-serif" style="font-size: 0.8rem;">
+                                    @row.Description
+                                </td>
+                                <td class="text-end text-dark">
+                                    @(row.Debit > 0 ? $"Rs. {row.Debit:N0}" : "—")
+                                </td>
+                                <td class="text-end text-success">
+                                    @(row.Credit > 0 ? $"Rs. {row.Credit:N0}" : "—")
+                                </td>
+                                <td class="text-end fw-bold @(row.RunningBalance > 0 ? "text-danger" : "text-success")">
+                                    Rs. @row.RunningBalance.ToString("N0")
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+                <tfoot class="table-light font-monospace fw-bold">
+                    <tr>
+                        <td colspan="4" class="text-end font-sans-serif">Period Totals:</td>
+                        <td class="text-end text-dark">Rs. @periodDebits.ToString("N0")</td>
+                        <td class="text-end text-success">Rs. @periodCredits.ToString("N0")</td>
+                        <td class="text-end fs-6 @(closingBalance > 0 ? "text-danger" : "text-success")">
+                            Rs. @closingBalance.ToString("N0")
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <!-- Terms & Signatures -->
+        <div class="row pt-4 mt-2">
+            <div class="col-7 small text-muted">
+                <div class="fw-bold mb-1 text-dark">Important Notice:</div>
+                @if (!string.IsNullOrWhiteSpace(shopSetting?.CustomerStatementNote))
+                {
+                    <div class="text-dark fw-semibold mb-1">@shopSetting.CustomerStatementNote</div>
+                }
+                <div>1. Please notify us immediately of any discrepancies in this statement within 3 days.</div>
+                <div>2. Payments are credited upon actual realization of cash, cheques, or bank transfers.</div>
+                <div class="mt-2 text-dark">
+                    <i class="bi bi-whatsapp text-success me-1"></i>For payment confirmation WhatsApp: <strong>@(shopSetting?.WhatsAppNumber ?? "0324-4166322")</strong>
+                </div>
+            </div>
+            <div class="col-5">
+                <div class="row text-center pt-4">
+                    <div class="col-6">
+                        <div class="border-top pt-2 small text-muted">Customer Sign</div>
+                    </div>
+                    <div class="col-6">
+                        <div class="border-top pt-2 small text-muted">@(shopSetting?.ShopName ?? "Nadeem Traders")</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Receive Payment Modal -->
+@if (showPaymentModal && customer != null)
+{
+    <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.5); z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-cash-coin me-2"></i>Receive Payment — @customer.Name
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="ClosePaymentModal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (modalErrorMessage != null)
+                    {
+                        <div class="alert alert-danger py-2 small mb-3">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>@modalErrorMessage
+                        </div>
+                    }
+
+                    <div class="p-3 bg-light rounded border mb-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Current Total Balance:</span>
+                            <span class="fs-5 fw-bold text-danger font-monospace">Rs. @closingBalance.ToString("N0")</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small text-secondary">Amount Received (Rs.) *</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-white fw-bold">Rs.</span>
+                            <input type="number" step="1" class="form-control form-control-lg font-monospace fw-bold text-success" 
+                                   @bind="modalPaymentAmount" @bind:event="oninput" placeholder="0" min="1" autofocus />
+                        </div>
+                        @if (closingBalance > 0)
+                        {
+                            <div class="d-flex gap-1 mt-2 flex-wrap">
+                                <button type="button" class="btn btn-xs btn-outline-danger py-1 px-2" @onclick="() => modalPaymentAmount = closingBalance">
+                                    Full Clear (Rs. @closingBalance.ToString("N0"))
+                                </button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" @onclick="() => modalPaymentAmount += 5000">+5,000</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" @onclick="() => modalPaymentAmount += 10000">+10,000</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2" @onclick="() => modalPaymentAmount += 25000">+25,000</button>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-semibold small text-secondary">Payment Date</label>
+                            <input type="date" class="form-control form-control-sm" @bind="modalPaymentDate" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-semibold small text-secondary">Payment Method</label>
+                            <select class="form-select form-select-sm" @bind="modalPaymentMethod">
+                                <option value="Cash">Cash</option>
+                                <option value="Bank Transfer">Bank Transfer</option>
+                                <option value="Cheque">Cheque</option>
+                                <option value="Online Slip">Online Slip</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small text-secondary">Reference / Note</label>
+                        <input type="text" class="form-control form-control-sm" placeholder="e.g. Paid to salesman, Meezan Bank Ref" 
+                               @bind="modalPaymentNote" />
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center p-2 rounded bg-light border">
+                        <span class="small text-muted fw-semibold">New Balance After Payment:</span>
+                        <span class="fw-bold font-monospace @(Math.Max(0m, closingBalance - modalPaymentAmount) > 0 ? "text-danger" : "text-success")">
+                            Rs. @Math.Max(0m, closingBalance - modalPaymentAmount).ToString("N0")
+                        </span>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="ClosePaymentModal">Cancel</button>
+                    <button type="button" class="btn btn-success fw-bold px-4" @onclick="SavePaymentAsync" disabled="@(isSavingPayment || modalPaymentAmount <= 0)">
+                        @if (isSavingPayment)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                            <span>Saving...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check-circle-fill me-1"></i>
+                            <span>Save Payment</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool isLoading = true;
+    private Customer? customer;
+
+    // Filter controls
+    private string periodPreset = "all";
+    private DateTime? fromDate;
+    private DateTime? toDate;
+
+    // Metrics
+    private decimal openingBalance = 0m;
+    private decimal periodDebits = 0m;
+    private decimal periodCredits = 0m;
+    private decimal closingBalance = 0m;
+
+    // Data structures
+    private List<RawLedgerTransaction> allRawTransactions = new();
+    private List<StatementRowModel> statementRows = new();
+
+    // Modal state
+    private bool showPaymentModal = false;
+    private decimal modalPaymentAmount = 0m;
+    private DateTime modalPaymentDate = DateTime.Today;
+    private string modalPaymentMethod = "Cash";
+    private string? modalPaymentNote = string.Empty;
+    private string? modalErrorMessage;
+    private bool isSavingPayment = false;
+    private ShopSetting? shopSetting;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadCustomerAndLedgerAsync();
+    }
+
+    private async Task LoadCustomerAndLedgerAsync()
+    {
+        isLoading = true;
+        try
+        {
+            shopSetting = await SettingsService.GetSettingsAsync();
+
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == Id);
+            if (customer == null) return;
+
+            var invoices = await db.Invoices
+                .Include(i => i.Items)
+                .ThenInclude(it => it.Product)
+                .Where(i => i.CustomerId == Id)
+                .OrderBy(i => i.Date)
+                .ToListAsync();
+
+            var payments = await db.CustomerPayments
+                .Where(p => p.CustomerId == Id)
+                .OrderBy(p => p.Date)
+                .ToListAsync();
+
+            allRawTransactions.Clear();
+
+            // Add Invoices
+            foreach (var inv in invoices)
+            {
+                var itemSummary = string.Join(", ", inv.Items.Select(it => $"{it.Product?.Name ?? "Item"} ({it.QuantityPieces} pcs)"));
+                if (string.IsNullOrWhiteSpace(itemSummary)) itemSummary = "Tissue & Paper Sales";
+
+                // Debit is invoice Total
+                allRawTransactions.Add(new RawLedgerTransaction
+                {
+                    Date = inv.Date,
+                    Type = "Invoice",
+                    ReferenceId = inv.Id,
+                    Description = itemSummary,
+                    Debit = inv.Total,
+                    Credit = inv.AmountPaid // direct cash collected on invoice
+                });
+            }
+
+            // Add Lump-Sum Customer Payments
+            foreach (var p in payments)
+            {
+                allRawTransactions.Add(new RawLedgerTransaction
+                {
+                    Date = p.Date,
+                    Type = "Payment",
+                    ReferenceId = p.Id,
+                    Description = string.IsNullOrWhiteSpace(p.Note) ? "Lump-sum Ledger Payment" : p.Note,
+                    Debit = 0m,
+                    Credit = p.Amount
+                });
+            }
+
+            // Add Customer Returns (Credit Notes)
+            var customerReturns = await db.SalesReturns
+                .Where(r => r.CustomerId == Id && r.CreditReductionAmount > 0)
+                .Include(r => r.Items)
+                    .ThenInclude(it => it.Product)
+                .OrderBy(r => r.Date)
+                .ToListAsync();
+
+            foreach (var ret in customerReturns)
+            {
+                var itemSummary = string.Join(", ", ret.Items.Select(it => $"{it.Product?.Name ?? "Item"} ({it.QuantityPieces} pcs)"));
+                if (string.IsNullOrWhiteSpace(itemSummary)) itemSummary = "Returned Goods";
+
+                allRawTransactions.Add(new RawLedgerTransaction
+                {
+                    Date = ret.Date,
+                    Type = "CreditNote",
+                    ReferenceId = ret.Id,
+                    Description = $"Credit Note: {itemSummary} - {(string.IsNullOrWhiteSpace(ret.Reason) ? "Sales Return" : ret.Reason)}",
+                    Debit = 0m,
+                    Credit = ret.CreditReductionAmount
+                });
+            }
+
+            // Sort all raw events chronologically
+            allRawTransactions = allRawTransactions
+                .OrderBy(t => t.Date)
+                .ThenBy(t => t.Type == "Invoice" ? 0 : 1)
+                .ToList();
+
+            RecalculateStatement();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading ledger: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplyPeriodPreset()
+    {
+        var now = DateTime.Today;
+        if (periodPreset == "all")
+        {
+            fromDate = null;
+            toDate = null;
+        }
+        else if (periodPreset == "this_month")
+        {
+            fromDate = new DateTime(now.Year, now.Month, 1);
+            toDate = fromDate.Value.AddMonths(1).AddDays(-1);
+        }
+        else if (periodPreset == "last_30")
+        {
+            fromDate = now.AddDays(-30);
+            toDate = now;
+        }
+        RecalculateStatement();
+    }
+
+    private void RecalculateStatement()
+    {
+        statementRows.Clear();
+        openingBalance = customer?.StartingBalance ?? 0m;
+        periodDebits = 0m;
+        periodCredits = 0m;
+
+        decimal running = openingBalance;
+
+        foreach (var tx in allRawTransactions)
+        {
+            bool isBeforePeriod = fromDate.HasValue && tx.Date.Date < fromDate.Value.Date;
+            bool isAfterPeriod = toDate.HasValue && tx.Date.Date > toDate.Value.Date;
+
+            if (isBeforePeriod)
+            {
+                // Accumulate to opening balance
+                openingBalance += (tx.Debit - tx.Credit);
+                running = openingBalance;
+            }
+            else if (!isAfterPeriod)
+            {
+                // In period
+                running += (tx.Debit - tx.Credit);
+                periodDebits += tx.Debit;
+                periodCredits += tx.Credit;
+
+                statementRows.Add(new StatementRowModel
+                {
+                    Date = tx.Date,
+                    Type = tx.Type,
+                    ReferenceId = tx.ReferenceId,
+                    Description = tx.Description,
+                    Debit = tx.Debit,
+                    Credit = tx.Credit,
+                    RunningBalance = running
+                });
+            }
+        }
+
+        closingBalance = running;
+    }
+
+    private void OpenPaymentModal()
+    {
+        modalPaymentAmount = closingBalance > 0 ? closingBalance : 0m;
+        modalPaymentDate = DateTime.Today;
+        modalPaymentMethod = "Cash";
+        modalPaymentNote = string.Empty;
+        modalErrorMessage = null;
+        showPaymentModal = true;
+    }
+
+    private void ClosePaymentModal()
+    {
+        showPaymentModal = false;
+        modalErrorMessage = null;
+    }
+
+    private async Task SavePaymentAsync()
+    {
+        modalPaymentAmount = Math.Max(0m, modalPaymentAmount);
+        if (customer == null || modalPaymentAmount <= 0)
+        {
+            modalErrorMessage = "Please enter a valid payment amount greater than zero.";
+            return;
+        }
+
+        isSavingPayment = true;
+        modalErrorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            var noteString = string.IsNullOrWhiteSpace(modalPaymentNote)
+                ? $"[{modalPaymentMethod}]"
+                : $"[{modalPaymentMethod}] {modalPaymentNote.Trim()}";
+
+            var payment = new CustomerPayment
+            {
+                CustomerId = customer.Id,
+                Amount = modalPaymentAmount,
+                Date = modalPaymentDate.Date.Add(DateTime.Now.TimeOfDay),
+                Note = noteString
+            };
+
+            db.CustomerPayments.Add(payment);
+            await db.SaveChangesAsync();
+
+            var newId = payment.Id;
+            ClosePaymentModal();
+            Navigation.NavigateTo($"/khata/receipts/{newId}");
+        }
+        catch (Exception ex)
+        {
+            modalErrorMessage = $"Failed to save payment: {ex.Message}";
+        }
+        finally
+        {
+            isSavingPayment = false;
+        }
+    }
+
+    private string GetCleanPhone(string phone)
+    {
+        var digits = new string(phone.Where(char.IsDigit).ToArray());
+        if (digits.StartsWith("03"))
+        {
+            return "92" + digits.Substring(1);
+        }
+        return digits;
+    }
+
+    private string GetWhatsAppStatementMessage()
+    {
+        if (customer == null) return string.Empty;
+        var dateStr = DateTime.Now.ToString("dd-MMM-yyyy");
+        var shopName = shopSetting?.ShopName ?? "Nadeem Traders";
+        var tagline = shopSetting?.Tagline ?? "Tissue Wholesale & Retail Distribution";
+        var phone1 = shopSetting?.Phone1 ?? "0324-4166322";
+        var phone2 = !string.IsNullOrWhiteSpace(shopSetting?.Phone2) ? $" | {shopSetting.Phone2}" : "";
+        var addr = shopSetting?.Address ?? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore";
+        var note = !string.IsNullOrWhiteSpace(shopSetting?.CustomerStatementNote) ? shopSetting.CustomerStatementNote : "Thank you for doing business with us!";
+
+        return $"Dear {customer.Name},\n\nThis is your account statement update from *{shopName}* ({tagline}):\n\n*Current Balance Due:* Rs. {closingBalance:N0}\n*As of:* {dateStr}\n\nFor payment details or ledger queries:\nPhone / WhatsApp: {phone1}{phone2}\nAddress: {addr}\n\n{note}";
+    }
+
+    private class RawLedgerTransaction
+    {
+        public DateTime Date { get; set; }
+        public string Type { get; set; } = string.Empty;
+        public int ReferenceId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public decimal Debit { get; set; }
+        public decimal Credit { get; set; }
+    }
+
+    private class StatementRowModel
+    {
+        public DateTime Date { get; set; }
+        public string Type { get; set; } = string.Empty;
+        public int ReferenceId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public decimal Debit { get; set; }
+        public decimal Credit { get; set; }
+        public decimal RunningBalance { get; set; }
+    }
+}

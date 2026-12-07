@@ -1,0 +1,968 @@
+@page "/returns/vendor/new"
+@page "/returns/vendor/new/{PurchaseBillId:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h4 class="fw-bold mb-0 text-dark">
+            <i class="bi bi-file-earmark-diff-fill me-2 text-warning"></i>New Vendor Purchase Return (Debit Note)
+        </h4>
+    </div>
+    <a href="/returns" class="btn btn-outline-secondary d-flex align-items-center gap-1">
+        <i class="bi bi-arrow-left"></i> Back to Returns Hub
+    </a>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-warning" role="status"></div>
+        <div class="text-muted mt-2">Loading supplier and purchase records...</div>
+    </div>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+            <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+        </div>
+    }
+
+    <style>
+        /* Prevent browser number spinners from covering digits in compact tables */
+        .table-num-input::-webkit-outer-spin-button,
+        .table-num-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .table-num-input {
+            -moz-appearance: textfield;
+            font-weight: 600;
+            padding-left: 6px !important;
+            padding-right: 6px !important;
+        }
+    </style>
+
+    <div class="row g-4">
+        <!-- Return Details & Items (Left Column) -->
+        <div class="col-xl-9 col-lg-8">
+            <!-- 1. Supplier & Inward Bill Selection -->
+            <div class="card shadow-sm border-0 mb-4" style="overflow: visible;">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="fw-bold mb-0 text-dark">
+                        <i class="bi bi-building text-warning me-2"></i>1. Supplier & Inward Bill Selection
+                    </h6>
+                </div>
+                <div class="card-body p-4" style="overflow: visible;">
+                    <div class="row g-3">
+                        <!-- Vendor Typeahead Search -->
+                        <div class="col-md-7">
+                            <label class="form-label fw-bold small text-secondary">
+                                Supplier / Factory <span class="text-danger">*</span> (Type to Search)
+                            </label>
+                            @if (selectedVendor == null)
+                            {
+                                <div class="position-relative" style="overflow: visible;">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                                        <input type="text" class="form-control"
+                                               placeholder="Type supplier name, phone, or depot address..."
+                                               value="@vendorSearchText"
+                                               @oninput="(e) => OnVendorSearchInput(e.Value?.ToString())"
+                                               @onfocus="() => isVendorDropdownOpen = true"
+                                               @onclick="() => isVendorDropdownOpen = true" />
+                                        @if (!string.IsNullOrWhiteSpace(vendorSearchText))
+                                        {
+                                            <button class="btn btn-outline-secondary" type="button" @onclick="() => vendorSearchText = string.Empty">
+                                                <i class="bi bi-x"></i>
+                                            </button>
+                                        }
+                                    </div>
+
+                                    @if (isVendorDropdownOpen)
+                                    {
+                                        var matches = MatchingVendors.ToList();
+                                        <div class="position-absolute shadow-lg rounded border bg-white mt-1"
+                                             style="top: 100%; left: 0; width: 100%; max-height: 250px; overflow-y: auto; z-index: 1060;">
+                                            @if (matches.Any())
+                                            {
+                                                <div class="list-group list-group-flush small">
+                                                    @foreach (var v in matches)
+                                                    {
+                                                        var payable = GetVendorPayable(v.Id);
+                                                        <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 border-bottom"
+                                                                @onclick="() => SelectVendor(v)">
+                                                            <div>
+                                                                <span class="fw-bold text-dark">@v.Name</span>
+                                                                @if (!string.IsNullOrWhiteSpace(v.Phone))
+                                                                {
+                                                                    <span class="text-muted ms-2 small">
+                                                                        <i class="bi bi-telephone me-1"></i>@v.Phone
+                                                                    </span>
+                                                                }
+                                                                @if (!string.IsNullOrWhiteSpace(v.Address))
+                                                                {
+                                                                    <span class="badge bg-light text-secondary border ms-2">
+                                                                        <i class="bi bi-geo-alt me-1"></i>@v.Address
+                                                                    </span>
+                                                                }
+                                                            </div>
+                                                            <div>
+                                                                @if (payable > 0)
+                                                                {
+                                                                    <span class="badge bg-danger-subtle text-danger font-monospace">Payable: Rs. @payable.ToString("N0")</span>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <span class="badge bg-success-subtle text-success">Clear</span>
+                                                                }
+                                                            </div>
+                                                        </button>
+                                                    }
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="p-3 text-center text-muted small">
+                                                    No supplier matching "<strong>@vendorSearchText</strong>"
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="p-2 bg-light rounded border d-flex justify-content-between align-items-center">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-building-check text-warning fs-5"></i>
+                                        <div>
+                                            <span class="fw-bold text-dark">@selectedVendor.Name</span>
+                                            @if (!string.IsNullOrWhiteSpace(selectedVendor.Phone))
+                                            {
+                                                <span class="text-muted small ms-2">
+                                                    <i class="bi bi-telephone me-1"></i>@selectedVendor.Phone
+                                                </span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(selectedVendor.Address))
+                                            {
+                                                <span class="badge bg-light text-secondary border ms-2" style="font-size: 0.72rem;">
+                                                    <i class="bi bi-geo-alt me-1"></i>@selectedVendor.Address
+                                                </span>
+                                            }
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" @onclick="ClearVendor">
+                                        <i class="bi bi-arrow-repeat me-1"></i> Change
+                                    </button>
+                                </div>
+                            }
+                        </div>
+
+                        <!-- Purchase Bill Dropdown -->
+                        <div class="col-md-5">
+                            <label class="form-label fw-bold small text-secondary">Original Inward Bill (Optional)</label>
+                            <select class="form-select" value="@selectedBillId" @onchange="OnBillChanged" disabled="@(selectedVendor == null)">
+                                <option value="0">-- General Return (No Bill Link) --</option>
+                                @foreach (var b in vendorRecentBills)
+                                {
+                                    <option value="@b.Id">
+                                        #PB-@b.Id.ToString("D5") (@b.Date.ToString("dd/MM/yyyy") - Rs. @b.Total.ToString("N0")) @(string.IsNullOrWhiteSpace(b.ReferenceNo) ? "" : $"[{b.ReferenceNo}]")
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    @if (selectedVendor != null)
+                    {
+                        <div class="mt-3 p-2 px-3 bg-light rounded border d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Current Total Debt Owed to Supplier (Payable):</span>
+                            <span class="fw-bold font-monospace text-danger fs-6">
+                                Rs. @GetVendorPayable(selectedVendor.Id).ToString("N0")
+                            </span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Display Contents of Selected Purchase Bill -->
+            @if (selectedBill != null)
+            {
+                <div class="card border-warning border-opacity-50 shadow-sm mb-4 bg-light-subtle">
+                    <div class="card-header bg-warning bg-opacity-10 py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <span class="badge bg-warning text-dark font-monospace me-2">#PB-@selectedBill.Id.ToString("D5")</span>
+                            <strong class="text-dark">Original Inward Bill Items & Received Quantities</strong>
+                            <span class="text-muted small ms-2">
+                                (@selectedBill.Date.ToString("dd MMM yyyy, hh:mm tt") • Total: Rs. @selectedBill.Total.ToString("N0") • Paid: Rs. @selectedBill.AmountPaid.ToString("N0"))
+                                @if (!string.IsNullOrWhiteSpace(selectedBill.ReferenceNo))
+                                {
+                                    <span class="badge bg-white text-secondary border ms-1">Ref: @selectedBill.ReferenceNo</span>
+                                }
+                            </span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-warning text-dark" @onclick="LoadAllBillItems">
+                                <i class="bi bi-box-arrow-in-down me-1"></i> Load All Into Return
+                            </button>
+                            <a href="/purchases/@selectedBill.Id" target="_blank" class="btn btn-sm btn-outline-secondary" title="View Full Purchase Bill / Goods Received Note">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> View Bill / GRN
+                            </a>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                                <thead class="table-light text-secondary small text-uppercase">
+                                    <tr>
+                                        <th class="ps-3">Item Received</th>
+                                        <th>Packing Spec</th>
+                                        <th class="text-center">Received Quantity</th>
+                                        <th class="text-end">Cost / Pc</th>
+                                        <th class="text-end">Line Total</th>
+                                        <th class="text-center pe-3">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var it in selectedBill.Items)
+                                    {
+                                        var ppc = it.Product?.PiecesPerCarton ?? 1;
+                                        var ctns = ppc > 1 ? it.QuantityPieces / ppc : 0;
+                                        var loose = ppc > 1 ? it.QuantityPieces % ppc : it.QuantityPieces;
+                                        <tr>
+                                            <td class="ps-3 fw-semibold text-dark">
+                                                @(it.Product?.Name ?? "Item")
+                                                @if (!string.IsNullOrWhiteSpace(it.Product?.Category))
+                                                {
+                                                    <span class="badge bg-light text-secondary border ms-1" style="font-size: 0.7rem;">@it.Product.Category</span>
+                                                }
+                                            </td>
+                                            <td class="text-muted small">
+                                                @(ppc > 1 ? $"1 ctn = {ppc} pcs" : "Loose Units")
+                                            </td>
+                                            <td class="text-center font-monospace">
+                                                @if (ppc > 1 && ctns > 0)
+                                                {
+                                                    <strong>@ctns ctn</strong> @(loose > 0 ? $"+ {loose} pcs" : "")
+                                                    <span class="text-muted">(@it.QuantityPieces pcs)</span>
+                                                }
+                                                else
+                                                {
+                                                    <strong>@it.QuantityPieces pcs</strong>
+                                                }
+                                            </td>
+                                            <td class="text-end font-monospace">Rs. @it.UnitCost.ToString("N2")</td>
+                                            <td class="text-end font-monospace fw-bold text-dark">Rs. @((it.QuantityPieces * it.UnitCost).ToString("N0"))</td>
+                                            <td class="text-center pe-3">
+                                                <button type="button" class="btn btn-sm btn-outline-warning text-dark py-0 px-2"
+                                                        @onclick="() => AddSingleBillItemToReturn(it)"
+                                                        title="Add this item to the return list">
+                                                    <i class="bi bi-plus-circle me-1"></i>Return Item
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- 2. Items Returning Table with Typeahead Product Search -->
+            <div class="card shadow-sm border-0 mb-4" style="overflow: visible;">
+                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold mb-0 text-dark">
+                        <i class="bi bi-boxes text-warning me-2"></i>2. Items Returning to Supplier (Dual-Unit)
+                    </h6>
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark" @onclick="AddItemRow">
+                        <i class="bi bi-plus-lg me-1"></i> Add Item Row
+                    </button>
+                </div>
+                <div class="card-body p-0" style="overflow: visible;">
+                    <div class="table-responsive" style="overflow: visible;">
+                        <table class="table align-middle mb-0" style="overflow: visible;">
+                            <thead class="table-light small text-uppercase text-secondary">
+                                <tr>
+                                    <th class="ps-3" style="min-width: 200px;">Product (Type to Search)</th>
+                                    <th class="text-center" style="width: 75px; min-width: 70px;">Cartons</th>
+                                    <th class="text-center" style="width: 75px; min-width: 70px;">Loose Pcs</th>
+                                    <th class="text-center" style="width: 80px; min-width: 75px;">Total Pcs</th>
+                                    <th class="text-end" style="width: 95px; min-width: 90px;">Cost/Pc (Rs)</th>
+                                    <th style="min-width: 150px;">Defect / Reason</th>
+                                    <th class="text-end" style="width: 100px; min-width: 90px;">Subtotal</th>
+                                    <th class="text-center pe-3" style="width: 35px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody style="overflow: visible;">
+                                @for (int i = 0; i < returnItems.Count; i++)
+                                {
+                                    var row = returnItems[i];
+                                    var rowIndex = i;
+                                    <tr style="overflow: visible;">
+                                        <!-- Product Typeahead Cell -->
+                                        <td class="ps-3" style="position: relative; overflow: visible;">
+                                            @if (row.ProductId > 0)
+                                            {
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <div>
+                                                        <div class="fw-bold text-dark small">@GetProductName(row.ProductId)</div>
+                                                        <div class="text-muted" style="font-size: 0.7rem;">
+                                                            <span class="badge bg-light text-secondary border">1 ctn = @row.PiecesPerCarton pcs</span>
+                                                            <span class="ms-1">Stock: @GetProductStock(row.ProductId) pcs</span>
+                                                        </div>
+                                                    </div>
+                                                    <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0 ms-1"
+                                                            @onclick="() => ResetRowProduct(row)" title="Change product">
+                                                        <i class="bi bi-pencil-square"></i>
+                                                    </button>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="position-relative" style="overflow: visible;">
+                                                    <div class="input-group input-group-sm">
+                                                        <span class="input-group-text bg-white px-2"><i class="bi bi-search text-muted small"></i></span>
+                                                        <input type="text" class="form-control form-control-sm"
+                                                               placeholder="Type product name/category..."
+                                                               value="@row.SearchText"
+                                                               @oninput="(e) => OnProductSearchInput(row, e.Value?.ToString())"
+                                                               @onfocus="() => row.IsOpen = true"
+                                                               @onclick="() => row.IsOpen = true" />
+                                                    </div>
+
+                                                    @if (row.IsOpen)
+                                                    {
+                                                        var matches = GetMatchingProducts(row.SearchText).ToList();
+                                                        <div class="position-absolute shadow-lg rounded border bg-white mt-1"
+                                                             style="top: 100%; left: 0; min-width: 320px; max-width: 440px; max-height: 240px; overflow-y: auto; z-index: 1055;">
+                                                            @if (matches.Any())
+                                                            {
+                                                                <div class="list-group list-group-flush small">
+                                                                    @foreach (var p in matches)
+                                                                    {
+                                                                        <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 border-bottom"
+                                                                                @onclick="() => SelectProductForRow(row, p)">
+                                                                            <div class="text-start">
+                                                                                <div class="fw-bold text-dark">@p.Name</div>
+                                                                                <div class="text-muted" style="font-size: 0.72rem;">
+                                                                                    <span class="badge bg-secondary-subtle text-secondary me-1">@p.Category</span>
+                                                                                    @p.PiecesPerCarton pcs/ctn
+                                                                                </div>
+                                                                            </div>
+                                                                            <div class="text-end ms-2 text-nowrap">
+                                                                                <div class="fw-bold text-warning text-dark">Rs. @(p.LastPurchaseCost > 0 ? p.LastPurchaseCost.ToString("N0") : p.DefaultPrice.ToString("N0"))</div>
+                                                                                <div class="text-muted" style="font-size: 0.72rem;">Stock: @p.StockPieces pcs</div>
+                                                                            </div>
+                                                                        </button>
+                                                                    }
+                                                                </div>
+                                                            }
+                                                            else
+                                                            {
+                                                                <div class="p-3 text-center text-muted small">
+                                                                    No products matching "<strong>@row.SearchText</strong>"
+                                                                </div>
+                                                            }
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
+                                        </td>
+                                        <td>
+                                            <input type="number" min="0" step="1" class="form-control form-control-sm text-center font-monospace table-num-input"
+                                                   @bind="row.Cartons" @bind:event="oninput" @onkeyup="() => RecalculateRow(row)" />
+                                        </td>
+                                        <td>
+                                            <input type="number" min="0" step="1" class="form-control form-control-sm text-center font-monospace table-num-input"
+                                                   @bind="row.LoosePieces" @bind:event="oninput" @onkeyup="() => RecalculateRow(row)" />
+                                        </td>
+                                        <td class="font-monospace text-center fw-bold text-dark text-nowrap">
+                                            @row.TotalPieces pcs
+                                        </td>
+                                        <td>
+                                            <input type="number" min="0" step="0.5" class="form-control form-control-sm font-monospace text-end table-num-input"
+                                                   @bind="row.UnitCost" @bind:event="oninput" @onkeyup="() => RecalculateRow(row)" />
+                                        </td>
+                                        <td>
+                                            <input type="text" class="form-control form-control-sm" placeholder="e.g. Substandard paper roll"
+                                                   @bind="row.Reason" />
+                                        </td>
+                                        <td class="text-end font-monospace fw-bold text-dark text-nowrap">
+                                            Rs. @row.Subtotal.ToString("N0")
+                                        </td>
+                                        <td class="text-center pe-3">
+                                            @if (returnItems.Count > 1)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => RemoveItemRow(rowIndex)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="p-3 bg-light border-top">
+                        <button type="button" class="btn btn-sm btn-outline-warning text-dark" @onclick="AddItemRow">
+                            <i class="bi bi-plus-lg me-1"></i> Add Another Item
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notes & Dispatch Info -->
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="fw-bold mb-0 text-dark">
+                        <i class="bi bi-truck text-warning me-2"></i>3. Dispatch & Gate Pass Details
+                    </h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold small text-secondary">Gate Pass / Bilty #</label>
+                            <input type="text" class="form-control" placeholder="e.g. GP-8819 / Bilty #491" @bind="referenceNo" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold small text-secondary">Return Reason</label>
+                            <select class="form-select" @bind="returnReason">
+                                <option value="Substandard / defective quality">Substandard / defective quality</option>
+                                <option value="Water / transit damage from factory">Water / transit damage from factory</option>
+                                <option value="Underweight / missing pieces per carton">Underweight / missing pieces per carton</option>
+                                <option value="Wrong GSM / ply specification">Wrong GSM / ply specification</option>
+                                <option value="Factory packaging defect">Factory packaging defect</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold small text-secondary">Return Date</label>
+                            <input type="date" class="form-control" @bind="returnDate" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-bold small text-secondary">Dispatch Notes / Transporter Details</label>
+                            <input type="text" class="form-control" placeholder="e.g. Returned via factory loader vehicle # LES-1029" @bind="returnNotes" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Settlement & Summary (Right Column) -->
+        <div class="col-xl-3 col-lg-4">
+            <div class="card shadow-sm border-0 border-top border-warning border-4 sticky-top" style="top: 1rem;">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="fw-bold mb-0 text-dark">
+                        <i class="bi bi-file-earmark-diff text-warning me-2"></i>Settlement & Debit Note Summary
+                    </h6>
+                </div>
+                <div class="card-body p-4">
+                    <!-- Settlement Method -->
+                    <div class="mb-4">
+                        <label class="form-label fw-bold small text-secondary">Settlement Method <span class="text-danger">*</span></label>
+                        <div class="form-check p-3 rounded border mb-2 @(refundType == "DebitNote" ? "bg-warning-subtle border-warning" : "bg-light")">
+                            <input class="form-check-input" type="radio" name="refundTypeGroup" id="rtDebitNote" 
+                                   value="DebitNote" checked="@(refundType == "DebitNote")" @onchange='() => refundType = "DebitNote"'>
+                            <label class="form-check-label fw-bold text-dark ms-2" for="rtDebitNote">
+                                <i class="bi bi-journal-arrow-down text-warning me-1"></i> Debit Note (Deduct from Payable)
+                                <div class="text-muted small fw-normal">Reduces total debt owed to this factory/supplier (Payable)</div>
+                            </label>
+                        </div>
+                        <div class="form-check p-3 rounded border @(refundType == "CashRefund" ? "bg-success-subtle border-success" : "bg-light")">
+                            <input class="form-check-input" type="radio" name="refundTypeGroup" id="rtCashRefund" 
+                                   value="CashRefund" checked="@(refundType == "CashRefund")" @onchange='() => refundType = "CashRefund"'>
+                            <label class="form-check-label fw-bold text-dark ms-2" for="rtCashRefund">
+                                <i class="bi bi-cash text-success me-1"></i> Cash / Cheque Refund Received
+                                <div class="text-muted small fw-normal">Supplier directly refunded money via cash or bank deposit</div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Financial Summary -->
+                    <div class="p-3 bg-light rounded border mb-4">
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-muted small">Total Pieces Returning:</span>
+                            <span class="fw-bold font-monospace text-danger">-@TotalPiecesCount pcs</span>
+                        </div>
+                        <div class="small text-muted mb-2">
+                            <i class="bi bi-info-circle me-1"></i>Units will be deducted atomically from active warehouse inventory.
+                        </div>
+                        <hr class="my-2" />
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-bold text-dark">Total Debit Amount:</span>
+                            <span class="fs-4 fw-bold font-monospace text-dark">Rs. @TotalDebitAmount.ToString("N0")</span>
+                        </div>
+                    </div>
+
+                    <!-- Ledger Impact Preview -->
+                    @if (selectedVendor != null)
+                    {
+                        var currentPayable = GetVendorPayable(selectedVendor.Id);
+                        var newPayable = refundType == "DebitNote" ? currentPayable - TotalDebitAmount : currentPayable;
+
+                        <div class="p-3 rounded border mb-4 bg-white">
+                            <div class="small fw-bold text-uppercase text-secondary mb-2">Supplier Payable Impact Preview</div>
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">Previous Payable Debt:</span>
+                                <span class="font-monospace fw-bold text-danger">Rs. @currentPayable.ToString("N0")</span>
+                            </div>
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">Debit Note Deduction:</span>
+                                <span class="font-monospace fw-bold text-success">- Rs. @(refundType == "DebitNote" ? TotalDebitAmount.ToString("N0") : "0")</span>
+                            </div>
+                            <hr class="my-1" />
+                            <div class="d-flex justify-content-between fw-bold">
+                                <span>Remaining Payable:</span>
+                                <span class="font-monospace @(newPayable > 0 ? "text-danger" : "text-success")">
+                                    Rs. @newPayable.ToString("N0")
+                                </span>
+                            </div>
+                        </div>
+                    }
+
+                    <!-- Actions -->
+                    <button type="button" class="btn btn-warning text-dark w-100 py-2 fw-bold shadow-sm mb-2" 
+                            @onclick="SaveReturnAsync" disabled="@(isSaving || TotalDebitAmount <= 0 || selectedVendor == null)">
+                        @if (isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Processing Debit Note...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check-circle-fill me-1"></i>
+                            <span>Save & Print Debit Note</span>
+                        }
+                    </button>
+                    <a href="/returns" class="btn btn-outline-secondary w-100">Cancel</a>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int? PurchaseBillId { get; set; }
+
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private string? errorMessage;
+
+    private List<Vendor> vendors = new();
+    private List<Product> products = new();
+    private List<PurchaseBill> vendorRecentBills = new();
+    private Dictionary<int, decimal> vendorPayables = new();
+
+    // Vendor Search Typeahead State
+    private string vendorSearchText = string.Empty;
+    private bool isVendorDropdownOpen = false;
+    private Vendor? selectedVendor;
+    private int selectedVendorId = 0;
+
+    // Selected Bill State
+    private int selectedBillId = 0;
+    private PurchaseBill? selectedBill;
+
+    private string refundType = "DebitNote"; // "DebitNote" or "CashRefund"
+    private string referenceNo = string.Empty;
+    private string returnReason = "Substandard / defective quality";
+    private DateTime returnDate = DateTime.Today;
+    private string returnNotes = string.Empty;
+
+    private class VendorReturnRowItem
+    {
+        public int ProductId { get; set; }
+        public string SearchText { get; set; } = string.Empty;
+        public bool IsOpen { get; set; } = false;
+        public int Cartons { get; set; } = 0;
+        public int LoosePieces { get; set; } = 0;
+        public int PiecesPerCarton { get; set; } = 1;
+        public int TotalPieces { get; set; } = 0;
+        public decimal UnitCost { get; set; } = 0m;
+        public decimal Subtotal => Math.Max(0, TotalPieces) * Math.Max(0m, UnitCost);
+        public string Reason { get; set; } = string.Empty;
+    }
+
+    private List<VendorReturnRowItem> returnItems = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            vendors = await db.Vendors.OrderBy(v => v.Name).ToListAsync();
+            products = await db.Products.OrderBy(p => p.Name).ToListAsync();
+
+            // Calculate live payables
+            var bills = await db.PurchaseBills.Select(b => new { b.Id, b.VendorId, b.Total, b.AmountPaid }).ToListAsync();
+            var payments = await db.VendorPayments.Select(p => new { p.Id, p.VendorId, p.Amount }).ToListAsync();
+            var returns = await db.PurchaseReturns.Select(r => new { r.Id, r.VendorId, r.DebitReductionAmount }).ToListAsync();
+
+            var billsByVend = bills.GroupBy(b => b.VendorId).ToDictionary(g => g.Key, g => g.ToList());
+            var payByVend = payments.GroupBy(p => p.VendorId).ToDictionary(g => g.Key, g => g.ToList());
+            var retByVend = returns.GroupBy(r => r.VendorId).ToDictionary(g => g.Key, g => g.ToList());
+
+            vendorPayables.Clear();
+            foreach (var v in vendors)
+            {
+                var bList = billsByVend.GetValueOrDefault(v.Id) ?? new();
+                var pList = payByVend.GetValueOrDefault(v.Id) ?? new();
+                var rList = retByVend.GetValueOrDefault(v.Id) ?? new();
+
+                var totalPurch = bList.Sum(b => b.Total);
+                var paid = bList.Sum(b => b.AmountPaid) + pList.Sum(p => p.Amount);
+                var debited = rList.Sum(r => r.DebitReductionAmount);
+
+                var balance = v.StartingBalance + totalPurch - paid - debited;
+                vendorPayables[v.Id] = balance;
+            }
+
+            // If PurchaseBillId passed via route
+            if (PurchaseBillId.HasValue && PurchaseBillId.Value > 0)
+            {
+                var bill = await db.PurchaseBills
+                    .Include(b => b.Vendor)
+                    .Include(b => b.Items)
+                        .ThenInclude(it => it.Product)
+                    .FirstOrDefaultAsync(b => b.Id == PurchaseBillId.Value);
+
+                if (bill != null)
+                {
+                    selectedVendorId = bill.VendorId;
+                    selectedVendor = bill.Vendor;
+                    vendorSearchText = bill.Vendor?.Name ?? string.Empty;
+                    selectedBillId = bill.Id;
+                    selectedBill = bill;
+                    await LoadRecentBillsForVendor(selectedVendorId);
+
+                    returnItems.Clear();
+                    foreach (var it in bill.Items)
+                    {
+                        var ppc = it.Product?.PiecesPerCarton ?? 1;
+                        returnItems.Add(new VendorReturnRowItem
+                        {
+                            ProductId = it.ProductId,
+                            SearchText = it.Product?.Name ?? string.Empty,
+                            Cartons = 0,
+                            LoosePieces = 0,
+                            PiecesPerCarton = ppc,
+                            TotalPieces = 0,
+                            UnitCost = it.UnitCost,
+                            Reason = "Defective / Substandard batch"
+                        });
+                    }
+                }
+            }
+
+            if (!returnItems.Any())
+            {
+                AddItemRow();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading data: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private decimal GetVendorPayable(int vendorId) =>
+        vendorPayables.GetValueOrDefault(vendorId, 0m);
+
+    private IEnumerable<Vendor> MatchingVendors
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(vendorSearchText)) return vendors.Take(15);
+            var q = vendorSearchText.Trim().ToLowerInvariant();
+            return vendors.Where(v =>
+                v.Name.ToLowerInvariant().Contains(q) ||
+                (!string.IsNullOrEmpty(v.Phone) && v.Phone.Contains(q)) ||
+                (!string.IsNullOrEmpty(v.Address) && v.Address.ToLowerInvariant().Contains(q))
+            ).Take(15);
+        }
+    }
+
+    private void OnVendorSearchInput(string? val)
+    {
+        vendorSearchText = val ?? string.Empty;
+        isVendorDropdownOpen = true;
+    }
+
+    private async Task SelectVendor(Vendor v)
+    {
+        selectedVendor = v;
+        selectedVendorId = v.Id;
+        vendorSearchText = v.Name;
+        isVendorDropdownOpen = false;
+        selectedBillId = 0;
+        selectedBill = null;
+        await LoadRecentBillsForVendor(v.Id);
+    }
+
+    private void ClearVendor()
+    {
+        selectedVendor = null;
+        selectedVendorId = 0;
+        vendorSearchText = string.Empty;
+        isVendorDropdownOpen = false;
+        selectedBillId = 0;
+        selectedBill = null;
+        vendorRecentBills.Clear();
+    }
+
+    private async Task LoadRecentBillsForVendor(int vendorId)
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+        vendorRecentBills = await db.PurchaseBills
+            .Where(b => b.VendorId == vendorId)
+            .OrderByDescending(b => b.Date)
+            .Take(15)
+            .ToListAsync();
+    }
+
+    private async Task OnBillChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int bid))
+        {
+            selectedBillId = bid;
+            if (bid > 0)
+            {
+                using var db = await DbFactory.CreateDbContextAsync();
+                selectedBill = await db.PurchaseBills
+                    .Include(b => b.Items)
+                        .ThenInclude(it => it.Product)
+                    .FirstOrDefaultAsync(b => b.Id == bid);
+            }
+            else
+            {
+                selectedBill = null;
+            }
+        }
+    }
+
+    private void LoadAllBillItems()
+    {
+        if (selectedBill == null || !selectedBill.Items.Any()) return;
+
+        returnItems.Clear();
+        foreach (var it in selectedBill.Items)
+        {
+            var ppc = it.Product?.PiecesPerCarton ?? 1;
+            returnItems.Add(new VendorReturnRowItem
+            {
+                ProductId = it.ProductId,
+                SearchText = it.Product?.Name ?? string.Empty,
+                Cartons = 0,
+                LoosePieces = 0,
+                PiecesPerCarton = ppc,
+                TotalPieces = 0,
+                UnitCost = it.UnitCost,
+                Reason = "Defective / Substandard batch"
+            });
+        }
+    }
+
+    private void AddSingleBillItemToReturn(PurchaseBillItem it)
+    {
+        var ppc = it.Product?.PiecesPerCarton ?? 1;
+
+        if (returnItems.Count == 1 && returnItems[0].ProductId == 0)
+        {
+            returnItems.Clear();
+        }
+
+        returnItems.Add(new VendorReturnRowItem
+        {
+            ProductId = it.ProductId,
+            SearchText = it.Product?.Name ?? string.Empty,
+            Cartons = 0,
+            LoosePieces = 0,
+            PiecesPerCarton = ppc,
+            TotalPieces = 0,
+            UnitCost = it.UnitCost,
+            Reason = "Defective / Substandard batch"
+        });
+    }
+
+    // Product search typeahead
+    private IEnumerable<Product> GetMatchingProducts(string searchText)
+    {
+        if (string.IsNullOrWhiteSpace(searchText)) return products.Take(15);
+        var q = searchText.Trim().ToLowerInvariant();
+        return products.Where(p =>
+            p.Name.ToLowerInvariant().Contains(q) ||
+            (!string.IsNullOrEmpty(p.Category) && p.Category.ToLowerInvariant().Contains(q)) ||
+            (!string.IsNullOrEmpty(p.Sku) && p.Sku.ToLowerInvariant().Contains(q))
+        ).Take(15);
+    }
+
+    private void OnProductSearchInput(VendorReturnRowItem row, string? text)
+    {
+        row.SearchText = text ?? string.Empty;
+        row.IsOpen = true;
+    }
+
+    private void SelectProductForRow(VendorReturnRowItem row, Product p)
+    {
+        row.ProductId = p.Id;
+        row.SearchText = p.Name;
+        row.PiecesPerCarton = p.PiecesPerCarton > 0 ? p.PiecesPerCarton : 1;
+        row.UnitCost = p.LastPurchaseCost > 0 ? p.LastPurchaseCost : p.DefaultPrice;
+        row.IsOpen = false;
+        RecalculateRow(row);
+    }
+
+    private void ResetRowProduct(VendorReturnRowItem row)
+    {
+        row.ProductId = 0;
+        row.SearchText = string.Empty;
+        row.IsOpen = true;
+        row.Cartons = 0;
+        row.LoosePieces = 0;
+        row.TotalPieces = 0;
+    }
+
+    private string GetProductName(int productId)
+    {
+        return products.FirstOrDefault(p => p.Id == productId)?.Name ?? "Product";
+    }
+
+    private int GetProductStock(int productId)
+    {
+        return products.FirstOrDefault(p => p.Id == productId)?.StockPieces ?? 0;
+    }
+
+    private void AddItemRow()
+    {
+        returnItems.Add(new VendorReturnRowItem
+        {
+            ProductId = 0,
+            SearchText = string.Empty,
+            IsOpen = false,
+            PiecesPerCarton = 1,
+            UnitCost = 0m,
+            Cartons = 0,
+            LoosePieces = 0,
+            TotalPieces = 0,
+            Reason = "Defective / Substandard batch"
+        });
+    }
+
+    private void RemoveItemRow(int index)
+    {
+        if (returnItems.Count > 1 && index >= 0 && index < returnItems.Count)
+        {
+            returnItems.RemoveAt(index);
+        }
+    }
+
+    private void RecalculateRow(VendorReturnRowItem row)
+    {
+        row.Cartons = Math.Max(0, row.Cartons);
+        row.LoosePieces = Math.Max(0, row.LoosePieces);
+        row.UnitCost = Math.Max(0m, row.UnitCost);
+        int factor = row.PiecesPerCarton > 0 ? row.PiecesPerCarton : 1;
+        row.TotalPieces = (row.Cartons * factor) + row.LoosePieces;
+    }
+
+    private int TotalPiecesCount => returnItems.Sum(r => r.TotalPieces);
+    private decimal TotalDebitAmount => returnItems.Sum(r => r.Subtotal);
+
+    private async Task SaveReturnAsync()
+    {
+        if (selectedVendor == null || selectedVendorId == 0)
+        {
+            errorMessage = "Please select a supplier.";
+            return;
+        }
+
+        foreach (var r in returnItems)
+        {
+            r.Cartons = Math.Max(0, r.Cartons);
+            r.LoosePieces = Math.Max(0, r.LoosePieces);
+            r.UnitCost = Math.Max(0m, r.UnitCost);
+            RecalculateRow(r);
+        }
+
+        var validItems = returnItems.Where(r => r.ProductId > 0 && r.TotalPieces > 0).ToList();
+        if (!validItems.Any())
+        {
+            errorMessage = "Please enter at least one product with a return quantity greater than 0 pieces.";
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            using var transaction = await db.Database.BeginTransactionAsync();
+
+            var totalAmount = validItems.Sum(i => i.Subtotal);
+            var debitReduction = refundType == "DebitNote" ? totalAmount : 0m;
+            var cashRefund = refundType == "CashRefund" ? totalAmount : 0m;
+
+            var purchaseReturn = new PurchaseReturn
+            {
+                VendorId = selectedVendorId,
+                PurchaseBillId = selectedBillId > 0 ? selectedBillId : null,
+                Date = returnDate.Date.Add(DateTime.Now.TimeOfDay),
+                TotalAmount = totalAmount,
+                RefundType = refundType,
+                DebitReductionAmount = debitReduction,
+                CashRefundAmount = cashRefund,
+                ReferenceNo = string.IsNullOrWhiteSpace(referenceNo) ? null : referenceNo.Trim(),
+                Reason = returnReason,
+                Notes = string.IsNullOrWhiteSpace(returnNotes) ? null : returnNotes.Trim()
+            };
+
+            foreach (var vi in validItems)
+            {
+                var returnItem = new PurchaseReturnItem
+                {
+                    ProductId = vi.ProductId,
+                    QuantityPieces = vi.TotalPieces,
+                    UnitCost = vi.UnitCost,
+                    Reason = string.IsNullOrWhiteSpace(vi.Reason) ? returnReason : vi.Reason.Trim()
+                };
+                purchaseReturn.Items.Add(returnItem);
+
+                // Stock deduction (physically returning pieces to factory)
+                var product = await db.Products.FindAsync(vi.ProductId);
+                if (product != null)
+                {
+                    product.StockPieces = Math.Max(0, product.StockPieces - vi.TotalPieces);
+                }
+            }
+
+            db.PurchaseReturns.Add(purchaseReturn);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            Navigation.NavigateTo($"/returns/vendor/{purchaseReturn.Id}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to process vendor return: {ex.Message}";
+            isSaving = false;
+        }
+    }
+}

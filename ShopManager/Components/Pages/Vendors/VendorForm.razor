@@ -1,0 +1,188 @@
+@page "/vendors/new"
+@page "/vendors/edit/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2 class="fw-bold mb-0">
+                    <i class="bi @(IsEdit ? "bi-building-gear" : "bi-plus-circle") me-2 text-primary"></i>
+                    @(IsEdit ? "Edit Vendor" : "New Vendor")
+                </h2>
+            </div>
+            <a href="/vendors" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i> Back to Vendors
+            </a>
+        </div>
+
+        @if (errorMessage != null)
+        {
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <div class="text-muted mt-2">Loading vendor details...</div>
+            </div>
+        }
+        else
+        {
+            <div class="card shadow-sm border-0">
+                <div class="card-body p-4">
+                    <EditForm Model="vendor" OnValidSubmit="SaveVendorAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="alert alert-danger" />
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Vendor / Supplier Name <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control form-control-lg" placeholder="e.g. Universal Paper Factory / Packages Ltd"
+                                   @bind="vendor.Name" required />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Phone Number</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-telephone"></i></span>
+                                <input type="tel" class="form-control" placeholder="e.g. 042-35800000"
+                                       @bind="vendor.Phone" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Address / Depot Location</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                                <textarea class="form-control" rows="2" placeholder="e.g. Plot 42, Industrial Area, Lahore"
+                                          @bind="vendor.Address"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label fw-semibold">Starting Balance / Previous Payable (Rs.)</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light fw-bold">Rs.</span>
+                                <input type="number" step="1" min="0" class="form-control font-monospace"
+                                       placeholder="0" @bind="vendor.StartingBalance" />
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end gap-2 pt-3 border-top">
+                            <a href="/vendors" class="btn btn-outline-secondary px-4">Cancel</a>
+                            <button type="submit" class="btn btn-primary px-4" disabled="@isSaving">
+                                @if (isSaving)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                    <span>Saving...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-check-lg me-1"></i>
+                                    <span>@(IsEdit ? "Save Changes" : "Register Vendor")</span>
+                                }
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+    private Vendor vendor = new();
+    private bool isLoading = false;
+    private bool isSaving = false;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (IsEdit)
+        {
+            isLoading = true;
+            try
+            {
+                using var db = await DbFactory.CreateDbContextAsync();
+                var existing = await db.Vendors.FindAsync(Id!.Value);
+                if (existing != null)
+                {
+                    vendor = existing;
+                }
+                else
+                {
+                    errorMessage = $"Vendor with ID {Id} was not found.";
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = $"Error loading vendor: {ex.Message}";
+            }
+            finally
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private async Task SaveVendorAsync()
+    {
+        if (string.IsNullOrWhiteSpace(vendor.Name))
+        {
+            errorMessage = "Vendor Name is required.";
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            if (IsEdit)
+            {
+                var existing = await db.Vendors.FindAsync(vendor.Id);
+                if (existing == null)
+                {
+                    errorMessage = "Vendor record was not found.";
+                    return;
+                }
+
+                existing.Name = vendor.Name.Trim();
+                existing.Phone = string.IsNullOrWhiteSpace(vendor.Phone) ? null : vendor.Phone.Trim();
+                existing.Address = string.IsNullOrWhiteSpace(vendor.Address) ? null : vendor.Address.Trim();
+                existing.StartingBalance = vendor.StartingBalance;
+
+                await db.SaveChangesAsync();
+            }
+            else
+            {
+                vendor.Name = vendor.Name.Trim();
+                vendor.Phone = string.IsNullOrWhiteSpace(vendor.Phone) ? null : vendor.Phone.Trim();
+                vendor.Address = string.IsNullOrWhiteSpace(vendor.Address) ? null : vendor.Address.Trim();
+
+                db.Vendors.Add(vendor);
+                await db.SaveChangesAsync();
+            }
+
+            Navigation.NavigateTo("/vendors");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to save vendor: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

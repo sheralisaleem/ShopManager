@@ -1,0 +1,302 @@
+@page "/khata/receipts/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject ShopSettingsService SettingsService
+
+<style>
+    @@media print {
+        header, .no-print, .btn, nav, aside, .sidebar {
+            display: none !important;
+        }
+        main {
+            background-color: white !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            min-height: auto !important;
+        }
+        .container-fluid {
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .receipt-box {
+            box-shadow: none !important;
+            border: 1px solid #999 !important;
+            padding: 15mm !important;
+            margin: 0 auto !important;
+            width: 100% !important;
+            max-width: 100% !important;
+        }
+        @@page {
+            size: A4 portrait;
+            margin: 15mm;
+        }
+        body {
+            background: white !important;
+            font-size: 13px !important;
+            color: black !important;
+        }
+    }
+
+    .receipt-box {
+        max-width: 720px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 8px;
+    }
+</style>
+
+<!-- Action Buttons Bar (Screen Only) -->
+<div class="no-print d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex align-items-center gap-2">
+        <a href="/customers" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Customers &amp; Ledgers
+        </a>
+        @if (payment?.Customer != null)
+        {
+            <a href="/customers/@payment.CustomerId/khata" class="btn btn-outline-primary">
+                <i class="bi bi-journal-text me-1"></i> Customer Ledger
+            </a>
+        }
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        @if (payment?.Customer != null && !string.IsNullOrWhiteSpace(payment.Customer.Phone))
+        {
+            <a href="https://wa.me/@GetCleanPhone(payment.Customer.Phone)?text=@Uri.EscapeDataString(GetWhatsAppReceiptMessage())" 
+               target="_blank" class="btn btn-outline-success d-flex align-items-center gap-1" title="Share receipt on WhatsApp">
+                <i class="bi bi-whatsapp"></i> WhatsApp Receipt
+            </a>
+        }
+        <button type="button" class="btn btn-success px-4 d-flex align-items-center gap-2 shadow-sm" onclick="window.print()">
+            <i class="bi bi-printer-fill fs-5"></i> Print Receipt Voucher
+        </button>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5 no-print">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="text-muted mt-2">Loading payment receipt...</div>
+    </div>
+}
+else if (payment == null)
+{
+    <div class="alert alert-warning no-print">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>Payment voucher record not found.
+    </div>
+}
+else
+{
+    <!-- Printable Receipt Sheet -->
+    <div class="receipt-box card shadow-sm border p-4 p-md-5">
+        <!-- Letterhead -->
+        <div class="row border-bottom pb-3 mb-3 align-items-center">
+            <div class="col-7">
+                @if (shopSetting?.ShowLogoOnPrint == true)
+                {
+                    <img src="/images/logo.png" alt="@(shopSetting?.ShopName ?? "Nadeem Traders")" style="height: 60px; width: auto; max-width: 100%;" class="d-block mb-1" />
+                }
+                else
+                {
+                    <h4 class="fw-bold mb-1 text-dark">@(shopSetting?.ShopName ?? "Nadeem Traders")</h4>
+                }
+                <div class="text-secondary small">
+                    <span><i class="bi bi-whatsapp text-success me-1"></i><strong>@(shopSetting?.WhatsAppNumber ?? "0324-4166322")</strong></span>
+                    @if (!string.IsNullOrWhiteSpace(shopSetting?.Phone2))
+                    {
+                        <span class="mx-2 text-muted">|</span>
+                        <span><i class="bi bi-telephone me-1"></i><strong>@shopSetting.Phone2</strong></span>
+                    }
+                    <br />
+                    <span class="text-muted"><i class="bi bi-geo-alt me-1"></i>@(shopSetting?.Address ?? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore")</span>
+                </div>
+            </div>
+            <div class="col-5 text-end">
+                <h3 class="fw-bold text-uppercase text-success mb-1">Payment Receipt</h3>
+                <div class="fs-5 fw-bold font-monospace text-dark">
+                    #RCT-@payment.Id.ToString("D5")
+                </div>
+                <div class="small text-muted mt-1">
+                    <strong>Date:</strong> @payment.Date.ToString("dd MMM yyyy")<br />
+                    <strong>Time:</strong> @payment.Date.ToString("hh:mm tt")
+                </div>
+            </div>
+        </div>
+
+        <!-- Received From & Payment Highlights -->
+        <div class="p-3 bg-light rounded border mb-4">
+            <div class="row align-items-center">
+                <div class="col-sm-7">
+                    <div class="text-muted small fw-bold text-uppercase mb-1">Received From:</div>
+                    <div class="fs-5 fw-bold text-dark">@(payment.Customer?.Name ?? "Customer")</div>
+                    @if (!string.IsNullOrWhiteSpace(payment.Customer?.Area))
+                    {
+                        <div class="text-primary small">
+                            <i class="bi bi-pin-map me-1"></i>@payment.Customer.Area
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(payment.Customer?.Phone))
+                    {
+                        <div class="text-secondary small">
+                            <i class="bi bi-telephone me-1"></i>@payment.Customer.Phone
+                        </div>
+                    }
+                </div>
+                <div class="col-sm-5 text-sm-end mt-2 mt-sm-0">
+                    <div class="text-muted small fw-bold text-uppercase mb-1">Amount Received:</div>
+                    <div class="fs-3 fw-bold text-success font-monospace">
+                        Rs. @payment.Amount.ToString("N0")
+                    </div>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                        <i class="bi bi-check-circle-fill me-1"></i>PAYMENT REALIZED
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Financial Balance Breakdown Table -->
+        <div class="table-responsive mb-4">
+            <table class="table table-bordered mb-0">
+                <thead class="table-light small text-uppercase">
+                    <tr>
+                        <th>Particulars / Description</th>
+                        <th class="text-end" style="width: 220px;">Amount (Rs.)</th>
+                    </tr>
+                </thead>
+                <tbody class="font-monospace">
+                    <tr>
+                        <td>
+                            <strong>Previous Balance Before Payment</strong>
+                            <div class="text-muted small font-sans-serif">Total outstanding customer credit</div>
+                        </td>
+                        <td class="text-end fw-bold text-dark">
+                            Rs. @previousBalance.ToString("N0")
+                        </td>
+                    </tr>
+                    <tr class="table-success bg-opacity-25">
+                        <td class="text-success fw-bold">
+                            <i class="bi bi-dash-circle-fill me-1"></i> Amount Received Now
+                            <div class="small font-sans-serif text-secondary">
+                                @(string.IsNullOrWhiteSpace(payment.Note) ? "Lump-sum Ledger Payment" : payment.Note)
+                            </div>
+                        </td>
+                        <td class="text-end fw-bold text-success fs-6">
+                            - Rs. @payment.Amount.ToString("N0")
+                        </td>
+                    </tr>
+                    <tr class="table-light">
+                        <td>
+                            <strong class="fs-6">Remaining Balance Due</strong>
+                            <div class="text-muted small font-sans-serif">New net ledger balance</div>
+                        </td>
+                        <td class="text-end fw-bold fs-5 @(remainingBalance > 0 ? "text-danger" : "text-success")">
+                            Rs. @remainingBalance.ToString("N0")
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Notes & Signature Lines -->
+        <div class="row pt-4 mt-3">
+            <div class="col-7 small text-muted">
+                <div>* This is an official computer-generated receipt from <strong>Nadeem Traders</strong>.</div>
+                <div>* Thank you for your payment and continued partnership.</div>
+                <div class="mt-2 text-dark">
+                    <i class="bi bi-whatsapp text-success me-1"></i>For inquiries: <strong>0324-4166322 | 0319-8794064</strong>
+                </div>
+            </div>
+            <div class="col-5">
+                <div class="row text-center pt-4">
+                    <div class="col-6">
+                        <div class="border-top pt-2 small text-muted">Customer Sign</div>
+                    </div>
+                    <div class="col-6">
+                        <div class="border-top pt-2 small text-muted">Authorized Receiver</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool isLoading = true;
+    private CustomerPayment? payment;
+    private ShopSetting? shopSetting;
+
+    private decimal previousBalance = 0m;
+    private decimal remainingBalance = 0m;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        try
+        {
+            shopSetting = await SettingsService.GetSettingsAsync();
+
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            payment = await db.CustomerPayments
+                .Include(p => p.Customer)
+                .FirstOrDefaultAsync(p => p.Id == Id);
+
+            if (payment != null)
+            {
+                // Calculate balance up to and after this payment
+                var customerId = payment.CustomerId;
+
+                var allInvoices = await db.Invoices
+                    .Where(i => i.CustomerId == customerId)
+                    .Select(i => new { i.Total, i.AmountPaid, i.Date })
+                    .ToListAsync();
+
+                var allPayments = await db.CustomerPayments
+                    .Where(p => p.CustomerId == customerId)
+                    .Select(p => new { p.Id, p.Amount, p.Date })
+                    .ToListAsync();
+
+                var totalSales = allInvoices.Sum(i => i.Total);
+                var directCash = allInvoices.Sum(i => i.AmountPaid);
+
+                // Payments before or equal to this payment
+                var otherPayments = allPayments.Where(p => p.Id != payment.Id).Sum(p => p.Amount);
+
+                previousBalance = Math.Max(0m, totalSales - directCash - otherPayments);
+                remainingBalance = Math.Max(0m, previousBalance - payment.Amount);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading receipt: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private string GetCleanPhone(string phone)
+    {
+        var digits = new string(phone.Where(char.IsDigit).ToArray());
+        if (digits.StartsWith("03"))
+        {
+            return "92" + digits.Substring(1);
+        }
+        return digits;
+    }
+
+    private string GetWhatsAppReceiptMessage()
+    {
+        if (payment?.Customer == null) return string.Empty;
+        var dateStr = payment.Date.ToString("dd-MMM-yyyy, hh:mm tt");
+        var shopName = shopSetting?.ShopName ?? "Nadeem Traders";
+        var phone1 = shopSetting?.Phone1 ?? "0324-4166322";
+        var phone2 = !string.IsNullOrWhiteSpace(shopSetting?.Phone2) ? $" | {shopSetting.Phone2}" : "";
+        var addr = shopSetting?.Address ?? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore";
+
+        return $"Dear {payment.Customer.Name},\n\nPayment Received by *{shopName}*:\n*Receipt #:* RCT-{payment.Id:D5}\n*Date:* {dateStr}\n*Amount Received:* Rs. {payment.Amount:N0}\n*Remaining Balance Due:* Rs. {remainingBalance:N0}\n\nThank you for your payment!\n{shopName} — {phone1}{phone2}\n{addr}";
+    }
+}

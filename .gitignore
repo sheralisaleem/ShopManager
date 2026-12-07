@@ -1,0 +1,41 @@
+## Build and compiler artifacts
+**/bin/
+**/obj/
+**/Publish/
+**/publish/
+
+## Flutter artifacts
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.pub-cache/
+**/.pub/
+**/*.apk
+
+## IDE and Editor files
+**/.vs/
+**/.vscode/
+**/.idea/
+.agents/
+*.user
+*.suo
+
+## Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+## Local data and credentials
+Backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+NeonAPIKEY.txt
+.neon
+node_modules/

@@ -1,0 +1,314 @@
+@page "/products/new"
+@page "/products/edit/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2 class="fw-bold mb-0">
+                    <i class="bi @(IsEdit ? "bi-pencil-square" : "bi-plus-circle") me-2 text-primary"></i>
+                    @(IsEdit ? "Edit Product" : "New Product")
+                </h2>
+            </div>
+            <a href="/products" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i> Back to Products
+            </a>
+        </div>
+
+        @if (errorMessage != null)
+        {
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+                <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <div class="text-muted mt-2">Loading product details...</div>
+            </div>
+        }
+        else
+        {
+            <div class="card shadow-sm border-0">
+                <div class="card-body p-4">
+                    <EditForm Model="product" OnValidSubmit="SaveProductAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="alert alert-danger" />
+
+                        <!-- Basic Details -->
+                        <h5 class="fw-bold text-secondary mb-3 border-bottom pb-2">Basic Information</h5>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-12">
+                                <label class="form-label fw-semibold">Product Name <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control form-control-lg" placeholder="e.g. Lilly Popup 150 Ply"
+                                       @bind="product.Name" required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">SKU / Barcode</label>
+                                <input type="text" class="form-control font-monospace" placeholder="e.g. LP-150"
+                                       @bind="product.Sku" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Category</label>
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="bi bi-tag"></i></span>
+                                    <select class="form-select" value="@selectedCategoryChoice" @onchange="OnCategoryChoiceChanged">
+                                        <option value="">-- Select Category (Optional) --</option>
+                                        @foreach (var cat in availableCategories)
+                                        {
+                                            <option value="@cat">@cat</option>
+                                        }
+                                        <option value="__NEW__">+ Create new category...</option>
+                                    </select>
+                                </div>
+                                @if (isCreatingNewCategory)
+                                {
+                                    <div class="mt-2">
+                                        <div class="input-group input-group-sm">
+                                            <span class="input-group-text bg-primary-subtle text-primary fw-semibold">New Category:</span>
+                                            <input type="text" class="form-control" placeholder="Enter new category name..."
+                                                   @bind="newCategoryName" @bind:event="oninput" autofocus />
+                                            <button class="btn btn-outline-secondary" type="button" @onclick="CancelNewCategory">
+                                                <i class="bi bi-x-lg"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Dual-Unit & Packaging -->
+                        <h5 class="fw-bold text-secondary mb-3 border-bottom pb-2">Packaging & Dual-Unit Conversion</h5>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Pieces Per Carton / Pack <span class="text-danger">*</span></label>
+                                <input type="number" class="form-control" min="1"
+                                       @bind="product.PiecesPerCarton" @bind:event="oninput" required />
+                            </div>
+                        </div>
+
+                        <!-- Pricing -->
+                        <h5 class="fw-bold text-secondary mb-3 border-bottom pb-2">Pricing</h5>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Default Selling Price (per piece)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">Rs.</span>
+                                    <input type="number" step="0.01" min="0" class="form-control"
+                                           @bind="product.DefaultPrice" />
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Last Purchase Cost (per piece)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">Rs.</span>
+                                    <input type="number" step="0.01" min="0" class="form-control"
+                                           @bind="product.LastPurchaseCost" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Inventory -->
+                        <h5 class="fw-bold text-secondary mb-3 border-bottom pb-2">Inventory Levels</h5>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Stock in Pieces</label>
+                                <input type="number" class="form-control" min="0"
+                                       @bind="product.StockPieces" @bind:event="oninput" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Low Stock Threshold (pieces)</label>
+                                <input type="number" class="form-control" min="0"
+                                       @bind="product.LowStockThreshold" />
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="d-flex justify-content-end gap-2 pt-3 border-top">
+                            <a href="/products" class="btn btn-outline-secondary px-4">Cancel</a>
+                            <button type="submit" class="btn btn-primary px-4" disabled="@isSaving">
+                                @if (isSaving)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                    <span>Saving...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-check-lg me-1"></i>
+                                    <span>@(IsEdit ? "Save Changes" : "Create Product")</span>
+                                }
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsEdit => Id.HasValue && Id.Value > 0;
+    private Product product = new() { PiecesPerCarton = 1 };
+    private List<string> availableCategories = new();
+    private string selectedCategoryChoice = string.Empty;
+    private string newCategoryName = string.Empty;
+    private bool isCreatingNewCategory = false;
+    private bool isLoading = false;
+    private bool isSaving = false;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            availableCategories = await db.Products
+                .Where(p => !string.IsNullOrWhiteSpace(p.Category))
+                .Select(p => p.Category!.Trim())
+                .Distinct()
+                .OrderBy(c => c)
+                .ToListAsync();
+
+            if (IsEdit)
+            {
+                var existing = await db.Products.FindAsync(Id!.Value);
+                if (existing != null)
+                {
+                    product = existing;
+                    if (!string.IsNullOrWhiteSpace(product.Category))
+                    {
+                        selectedCategoryChoice = product.Category;
+                        if (!availableCategories.Contains(product.Category, StringComparer.OrdinalIgnoreCase))
+                        {
+                            availableCategories.Add(product.Category);
+                            availableCategories.Sort();
+                        }
+                    }
+                }
+                else
+                {
+                    errorMessage = $"Product with ID {Id} was not found.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading product details: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnCategoryChoiceChanged(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString() ?? "";
+        selectedCategoryChoice = val;
+        if (val == "__NEW__")
+        {
+            isCreatingNewCategory = true;
+            newCategoryName = "";
+        }
+        else
+        {
+            isCreatingNewCategory = false;
+            product.Category = string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+    }
+
+    private void CancelNewCategory()
+    {
+        isCreatingNewCategory = false;
+        selectedCategoryChoice = "";
+        newCategoryName = "";
+        product.Category = null;
+    }
+
+    private async Task SaveProductAsync()
+    {
+        if (string.IsNullOrWhiteSpace(product.Name))
+        {
+            errorMessage = "Product Name is required.";
+            return;
+        }
+
+        product.PiecesPerCarton = Math.Max(1, product.PiecesPerCarton);
+        product.DefaultPrice = Math.Max(0m, product.DefaultPrice);
+        product.LastPurchaseCost = Math.Max(0m, product.LastPurchaseCost);
+        product.LowStockThreshold = Math.Max(0, product.LowStockThreshold);
+        product.StockPieces = Math.Max(0, product.StockPieces);
+
+        string? categoryToSave;
+        if (isCreatingNewCategory)
+        {
+            if (string.IsNullOrWhiteSpace(newCategoryName))
+            {
+                errorMessage = "Please enter a name for the new category, or cancel.";
+                return;
+            }
+            categoryToSave = newCategoryName.Trim();
+        }
+        else
+        {
+            categoryToSave = string.IsNullOrWhiteSpace(selectedCategoryChoice) ? null : selectedCategoryChoice.Trim();
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+
+            if (IsEdit)
+            {
+                var existing = await db.Products.FindAsync(product.Id);
+                if (existing == null)
+                {
+                    errorMessage = "Product no longer exists in database.";
+                    return;
+                }
+
+                existing.Name = product.Name.Trim();
+                existing.Sku = string.IsNullOrWhiteSpace(product.Sku) ? null : product.Sku.Trim();
+                existing.Category = categoryToSave;
+                existing.PiecesPerCarton = product.PiecesPerCarton;
+                existing.DefaultPrice = product.DefaultPrice;
+                existing.LastPurchaseCost = product.LastPurchaseCost;
+                existing.StockPieces = product.StockPieces;
+                existing.LowStockThreshold = product.LowStockThreshold;
+
+                await db.SaveChangesAsync();
+            }
+            else
+            {
+                product.Name = product.Name.Trim();
+                product.Sku = string.IsNullOrWhiteSpace(product.Sku) ? null : product.Sku.Trim();
+                product.Category = categoryToSave;
+
+                db.Products.Add(product);
+                await db.SaveChangesAsync();
+            }
+
+            Navigation.NavigateTo("/products");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to save product: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}
+

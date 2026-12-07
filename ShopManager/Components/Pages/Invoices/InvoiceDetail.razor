@@ -1,0 +1,781 @@
+@page "/invoices/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject ShopSettingsService SettingsService
+
+<style>
+    @@media print {
+        /* Hide app chrome during print */
+        header, .d-flex.flex-column.flex-shrink-0, .no-print, .btn, nav, aside, .sidebar {
+            display: none !important;
+        }
+        html, body {
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            font-size: 11.5px !important;
+            color: #000000 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif !important;
+        }
+        body > div.d-flex, main, .container-fluid {
+            display: block !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+            min-height: auto !important;
+        }
+        .invoice-sheet {
+            box-shadow: none !important;
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 255mm !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+        }
+        .invoice-body {
+            flex: 1 0 auto !important;
+        }
+        .invoice-footer {
+            margin-top: auto !important;
+            padding-bottom: 4mm !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        @@page {
+            size: A4 portrait;
+            margin: 10mm 12mm;
+        }
+        .table-dispatch-summary, .settlement-box, .customer-b2b-box, .terms-box, .amount-in-words-box, .bank-item {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        .bg-light, .bg-white, .bank-item {
+            background: transparent !important;
+        }
+        .invoice-table {
+            border: 1.5px solid #0f172a !important;
+            border-collapse: collapse !important;
+        }
+        .invoice-table th {
+            background-color: #0f172a !important;
+            color: #ffffff !important;
+            border: 1px solid #0f172a !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .invoice-table td {
+            border: 1px solid #cbd5e1 !important;
+            border-bottom: 1.5px solid #94a3b8 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .table-dispatch-summary td {
+            background-color: #f1f5f9 !important;
+            border-top: 2px solid #0f172a !important;
+            border-bottom: 1.5px solid #0f172a !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+    }
+
+    /* Screen View Container */
+    .invoice-sheet {
+        max-width: 860px;
+        min-height: 980px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+        border-radius: 4px;
+        padding: 28px 34px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    }
+    .invoice-body {
+        flex: 1 0 auto;
+    }
+    .invoice-footer {
+        margin-top: auto;
+    }
+
+    /* Typography & Hierarchy */
+    .invoice-top-accent {
+        border-top: 3px solid #0f172a;
+        padding-top: 14px;
+    }
+    .invoice-company-name {
+        font-size: 1.45rem;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        color: #0f172a;
+        line-height: 1.15;
+    }
+    .invoice-company-tagline {
+        font-size: 0.73rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        color: #475569;
+        margin-bottom: 2px;
+    }
+    .invoice-company-info {
+        font-size: 0.76rem;
+        color: #334155;
+        line-height: 1.4;
+    }
+    .invoice-title {
+        font-size: 1.30rem;
+        font-weight: 800;
+        letter-spacing: 1px;
+        color: #0f172a;
+        text-transform: uppercase;
+        border-bottom: 2px solid #0f172a;
+        display: inline-block;
+        padding-bottom: 2px;
+    }
+    .invoice-meta-table {
+        font-size: 0.80rem;
+    }
+    .invoice-meta-table td {
+        padding: 1.5px 4px;
+    }
+    .invoice-meta-table .meta-label {
+        color: #475569;
+        font-weight: 600;
+        text-align: right;
+    }
+    .invoice-meta-table .meta-val {
+        text-align: right;
+        color: #0f172a;
+    }
+
+    /* Customer Details Box */
+    .customer-b2b-box {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        border-radius: 4px;
+        padding: 6px 12px;
+    }
+    .section-label {
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        color: #64748b;
+        margin-bottom: 3px;
+    }
+
+    /* High-contrast Line Items Grid */
+    .invoice-table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        border-spacing: 0 !important;
+        border: 1.5px solid #334155 !important;
+        font-size: 0.81rem;
+        background-color: #ffffff;
+    }
+    .invoice-table th {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+        font-weight: 700 !important;
+        font-size: 0.74rem !important;
+        letter-spacing: 0.5px !important;
+        text-transform: uppercase !important;
+        padding: 8px 10px !important;
+        border: 1px solid #0f172a !important;
+        vertical-align: middle !important;
+    }
+    .invoice-table tbody tr {
+        border-bottom: 1.5px solid #94a3b8 !important;
+        transition: background-color 0.1s ease;
+    }
+    .invoice-table tbody tr:nth-child(even) {
+        background-color: #f8fafc !important;
+    }
+    .invoice-table tbody tr:hover {
+        background-color: #f1f5f9 !important;
+    }
+    .invoice-table tbody td {
+        padding: 8px 10px !important;
+        border-top: 1px solid #cbd5e1 !important;
+        border-bottom: 1.5px solid #94a3b8 !important;
+        border-left: 1px solid #cbd5e1 !important;
+        border-right: 1px solid #cbd5e1 !important;
+        vertical-align: middle !important;
+        color: #0f172a;
+    }
+    .table-dispatch-summary td {
+        background-color: #f1f5f9 !important;
+        border-top: 2px solid #0f172a !important;
+        border-bottom: 1.5px solid #0f172a !important;
+        border-left: 1px solid #cbd5e1 !important;
+        border-right: 1px solid #cbd5e1 !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+
+    /* Amount In Words Strip */
+    .amount-in-words-box {
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        padding: 6px 12px;
+        border-radius: 3px;
+        font-size: 0.78rem;
+    }
+    .amount-in-words-box .label {
+        font-weight: 700;
+        color: #475569;
+        text-transform: uppercase;
+        font-size: 0.68rem;
+        letter-spacing: 0.5px;
+        margin-right: 6px;
+    }
+    .amount-in-words-box .words {
+        font-weight: 600;
+        color: #0f172a;
+        font-style: italic;
+    }
+
+    /* Terms Box */
+    .terms-box {
+        border: 1px solid #cbd5e1;
+        border-radius: 4px;
+        padding: 10px 12px;
+        background: #ffffff;
+        font-size: 0.72rem;
+        height: 100%;
+    }
+
+    /* Financial Settlement Box */
+    .settlement-box {
+        border: 1px solid #0f172a;
+        border-radius: 4px;
+        padding: 10px 14px;
+        background: #ffffff;
+        font-size: 0.78rem;
+    }
+    .settlement-table {
+        width: 100%;
+        margin-bottom: 0;
+    }
+    .settlement-table td {
+        padding: 2.5px 0;
+    }
+
+    /* Bank Remittance Card */
+    .bank-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+        padding: 6px 10px;
+    }
+    .bank-logo {
+        height: 30px;
+        width: 30px;
+        object-fit: contain;
+        flex-shrink: 0;
+    }
+    .bank-text {
+        font-size: 0.84rem;
+        line-height: 1.35;
+        color: #1e293b;
+    }
+
+    /* Signature Block */
+    .signature-line {
+        border-top: 1.5px solid #0f172a;
+        padding-top: 6px;
+        font-weight: 700;
+        font-size: 0.78rem;
+        color: #0f172a;
+    }
+</style>
+
+<!-- Action Buttons Bar (Screen Only) -->
+<div class="no-print d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex align-items-center gap-2">
+        <a href="/invoices" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left me-1"></i> Invoices
+        </a>
+        <a href="/pos" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-cart3 me-1"></i> New Sale (POS)
+        </a>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        @if (invoice != null)
+        {
+            <a href="/invoices/edit/@invoice.Id" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-pencil-square me-1"></i> Edit
+            </a>
+            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => showDeleteModal = true">
+                <i class="bi bi-trash me-1"></i> Void / Delete
+            </button>
+        }
+        <button type="button" class="btn btn-primary px-3 shadow-sm d-flex align-items-center gap-2" onclick="window.print()">
+            <i class="bi bi-printer-fill"></i> Print A4 Invoice
+        </button>
+    </div>
+</div>
+
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger no-print">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="text-center py-5 no-print">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="text-muted mt-2">Loading invoice...</div>
+    </div>
+}
+else if (invoice != null)
+{
+    <!-- Printable A4 Sheet -->
+    <div class="invoice-sheet">
+        <div class="invoice-body">
+            <!-- Header Letterhead -->
+            <div class="row invoice-top-accent pb-3 mb-3 align-items-start">
+                <div class="col-7">
+                    @if (shopSetting?.ShowLogoOnPrint == true)
+                    {
+                        <img src="/images/logo.png" alt="@(shopSetting?.ShopName ?? "Nadeem Traders")" style="height: 48px; width: auto; max-width: 170px; object-fit: contain;" class="d-block mb-1" />
+                    }
+                    <div class="invoice-company-name">@(shopSetting?.ShopName ?? "NADEEM TRADERS")</div>
+                    <div class="invoice-company-tagline">@(shopSetting?.Tagline ?? "Tissue Wholesale & Retail Distribution")</div>
+                    <div class="invoice-company-info">
+                        @(shopSetting?.Address ?? "Hajvery Market Islam Road Pakki Thatti Samanabad, Lahore")
+                    </div>
+                    <div class="invoice-company-info">
+                        <span class="fw-semibold">Phone:</span> @(shopSetting?.Phone1 ?? "0324-4166322")
+                        @if (!string.IsNullOrWhiteSpace(shopSetting?.Phone2))
+                        {
+                            <span> | @shopSetting.Phone2</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(shopSetting?.TaxNumber))
+                        {
+                            <span> | NTN: <strong>@shopSetting.TaxNumber</strong></span>
+                        }
+                    </div>
+                </div>
+                <div class="col-5 text-end">
+                    <div class="invoice-title">Sale Invoice</div>
+                    <table class="invoice-meta-table ms-auto mt-2">
+                        <tbody>
+                            <tr>
+                                <td class="meta-label">Invoice No:</td>
+                                <td class="meta-val font-monospace fw-bold">#INV-@invoice.Id.ToString("D5")</td>
+                            </tr>
+                            <tr>
+                                <td class="meta-label">Date:</td>
+                                <td class="meta-val">@invoice.Date.ToString("dd-MMM-yyyy")</td>
+                            </tr>
+                            <tr>
+                                <td class="meta-label">Time:</td>
+                                <td class="meta-val">@invoice.Date.ToString("hh:mm tt")</td>
+                            </tr>
+                            <tr>
+                                <td class="meta-label">Payment Terms:</td>
+                                <td class="meta-val fw-bold">
+                                    @if (invoice.Status == PaymentStatus.Paid)
+                                    {
+                                        <span>FULL CASH</span>
+                                    }
+                                    else if (invoice.Status == PaymentStatus.Partial)
+                                    {
+                                        <span>PARTIAL CASH</span>
+                                    }
+                                    else
+                                    {
+                                        <span>CREDIT ACCOUNT</span>
+                                    }
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Customer Details Strip (Compact Inline) -->
+            <div class="customer-b2b-box mb-2.5">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="section-label mb-0 me-1">Customer:</span>
+                    <span class="fs-6 fw-bold text-dark">@(invoice.Customer?.Name ?? "Cash Customer (Counter Sale)")</span>
+                    @if (!string.IsNullOrWhiteSpace(invoice.Customer?.Address))
+                    {
+                        <span class="text-secondary small ms-2"><i class="bi bi-geo-alt me-1"></i>@invoice.Customer.Address</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(invoice.Customer?.Phone))
+                    {
+                        <span class="text-secondary small ms-2"><i class="bi bi-telephone me-1"></i>@invoice.Customer.Phone</span>
+                    }
+                </div>
+            </div>
+
+            <!-- Line Items Table (Pieces & Rate Only) -->
+            <table class="invoice-table mb-2">
+                <thead>
+                    <tr>
+                        <th class="text-center" style="width: 5%;">#</th>
+                        <th style="width: 47%;">Item Description</th>
+                        <th class="text-center" style="width: 16%;">Quantity</th>
+                        <th class="text-end" style="width: 16%;">Rate (Rs)</th>
+                        <th class="text-end" style="width: 16%;">Amount (Rs)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ int rowNum = 1; }
+                    @foreach (var item in invoice.Items)
+                    {
+                        var prod = item.Product;
+                        decimal lineTotal = item.QuantityPieces * item.UnitPrice;
+
+                        <tr>
+                            <td class="text-center text-secondary fw-semibold">@rowNum</td>
+                            <td>
+                                <div class="fw-bold text-dark" style="font-size: 0.84rem;">@(prod?.Name ?? "Item")</div>
+                                @if (!string.IsNullOrWhiteSpace(prod?.Sku))
+                                {
+                                    <div class="text-muted" style="font-size: 0.69rem; font-family: monospace;">SKU: @prod.Sku</div>
+                                }
+                            </td>
+                            <td class="text-center fw-bold text-dark font-monospace" style="font-size: 0.84rem;">
+                                @item.QuantityPieces Pcs
+                            </td>
+                            <td class="text-end font-monospace text-secondary" style="font-size: 0.82rem;">
+                                Rs. @item.UnitPrice.ToString("N2")
+                            </td>
+                            <td class="text-end fw-bold text-dark font-monospace" style="font-size: 0.85rem;">
+                                Rs. @lineTotal.ToString("N2")
+                            </td>
+                        </tr>
+                        rowNum++;
+                    }
+                </tbody>
+                <tfoot>
+                    <tr class="table-dispatch-summary">
+                        <td colspan="2" class="py-2 px-3 text-start">
+                            <span class="text-dark fw-semibold" style="font-size: 0.79rem;">
+                                Total: <strong>@totalOverallPieces Pcs</strong> across @invoice.Items.Count item(s)
+                            </span>
+                        </td>
+                        <td colspan="2" class="text-end fw-bold text-dark py-2 text-uppercase" style="font-size: 0.78rem; letter-spacing: 0.3px;">Invoice Total:</td>
+                        <td class="text-end fw-bold text-dark py-2 font-monospace" style="font-size: 0.88rem;">Rs. @invoice.Total.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+
+            <!-- Amount In Words Strip -->
+            <div class="amount-in-words-box mb-3">
+                <span class="label">Amount in Words:</span>
+                <span class="words">@(string.IsNullOrWhiteSpace(amountInWords) ? NumberToWordsConverter.ToRupees(invoice.Total) : amountInWords)</span>
+            </div>
+
+            <!-- Settlement & Terms Dual Box -->
+            <div class="row g-3 mb-3 align-items-stretch">
+                <!-- Left: Terms & Bank Remittance -->
+                <div class="col-7 pe-md-2">
+                    <div class="terms-box d-flex flex-column justify-content-between">
+                        <div>
+                            <div class="section-label mb-1">Notice &amp; Conditions of Supply:</div>
+                            <ol class="text-secondary ps-3 mb-2" style="font-size: 0.72rem; line-height: 1.45;">
+                                <li>Goods received in sound condition &amp; original manufacturer packing.</li>
+                                <li>Any shortage or transit damage must be endorsed on this invoice upon unloading.</li>
+                                <li>Return or exchange accepted within 24 hours in undamaged original packing.</li>
+                                <li>All crossed cheques / bank transfers payable to <strong>@(shopSetting?.ShopName ?? "Nadeem Traders")</strong>.</li>
+                                <li>Subject to Lahore legal jurisdiction.</li>
+                            </ol>
+                        </div>
+
+                        <!-- Bank & Digital Remittance with Logos -->
+                        @if (shopSetting?.ShowBankDetailsOnInvoice == true && (!string.IsNullOrWhiteSpace(shopSetting?.BankName) || !string.IsNullOrWhiteSpace(shopSetting?.JazzCashNumber)))
+                        {
+                            <div class="border-top pt-2 mt-1">
+                                <div class="section-label mb-2">Direct Bank Remittance &amp; Online Accounts:</div>
+                                <div class="d-flex flex-column gap-2">
+                                    @if (!string.IsNullOrWhiteSpace(shopSetting?.BankName))
+                                    {
+                                        <div class="bank-item">
+                                            <img src="/images/bank-al-habib.svg" alt="Bank AL Habib" class="bank-logo" />
+                                            <div class="bank-text">
+                                                <strong>@shopSetting.BankName:</strong>
+                                                <span class="font-monospace fw-bold ms-1" style="font-size: 0.88rem;">@shopSetting.AccountNumber</span>
+                                                <span class="text-secondary ms-1">(@shopSetting.AccountTitle)</span>
+                                            </div>
+                                        </div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(shopSetting?.JazzCashNumber))
+                                    {
+                                        <div class="bank-item">
+                                            <img src="/images/jazzcash.svg" alt="JazzCash" class="bank-logo" />
+                                            <div class="bank-text">
+                                                <strong>JazzCash / Raast:</strong>
+                                                <span class="font-monospace fw-bold ms-1" style="font-size: 0.88rem;">@shopSetting.JazzCashNumber</span>
+                                                <span class="text-muted ms-1" style="font-size: 0.75rem;">(Send screenshot to @(shopSetting?.WhatsAppNumber ?? "0324-4166322"))</span>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- Right: Financial Settlement -->
+                <div class="col-5 ps-md-2">
+                    <div class="settlement-box">
+                        <div class="section-label text-dark mb-1">Financial Settlement:</div>
+                        <table class="settlement-table">
+                            <tbody>
+                                <tr>
+                                    <td class="text-secondary">Current Bill Total:</td>
+                                    <td class="text-end fw-bold text-dark font-monospace">Rs. @invoice.Total.ToString("N2")</td>
+                                </tr>
+                                <tr>
+                                    <td class="text-secondary">Amount Paid Today:</td>
+                                    <td class="text-end fw-bold text-success font-monospace">Rs. @invoice.AmountPaid.ToString("N2")</td>
+                                </tr>
+                                <tr class="border-bottom">
+                                    <td class="text-secondary pb-1">Current Bill Balance:</td>
+                                    <td class="text-end fw-bold text-dark font-monospace pb-1">Rs. @invoice.OutstandingAmount.ToString("N2")</td>
+                                </tr>
+
+                                @if (hasCustomerAccount)
+                                {
+                                    <tr>
+                                        <td colspan="2" class="pt-2 pb-1">
+                                            <div class="section-label text-primary" style="font-size: 0.65rem;">Customer Ledger:</div>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-secondary">Previous Balance:</td>
+                                        <td class="text-end fw-semibold text-dark font-monospace">Rs. @customerPreviousBalance.ToString("N2")</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-secondary">Current Bill Added:</td>
+                                        <td class="text-end text-dark font-monospace">+ Rs. @invoice.Total.ToString("N2")</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-secondary">Payment Received:</td>
+                                        <td class="text-end text-success font-monospace">- Rs. @invoice.AmountPaid.ToString("N2")</td>
+                                    </tr>
+                                    <tr class="border-top border-dark">
+                                        <td class="fw-bold text-dark pt-1.5" style="font-size: 0.80rem;">Net Balance:</td>
+                                        <td class="text-end fw-bold text-dark font-monospace pt-1.5" style="font-size: 0.86rem;">
+                                            Rs. @((customerPreviousBalance + invoice.Total - invoice.AmountPaid).ToString("N2"))
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div> <!-- End invoice-body -->
+
+        <!-- Dual Signature Footer (Receiver & Authorized Signatory) -->
+        <div class="invoice-footer pt-4 mt-auto">
+            <div class="row text-center align-items-end">
+                <div class="col-6">
+                    <div class="signature-line mx-4">Receiver's Signature &amp; Stamp</div>
+                    <div class="text-muted" style="font-size: 0.70rem; margin-top: 3px;">Date: ____ / ____ / 2026</div>
+                </div>
+                <div class="col-6">
+                    <div class="signature-line mx-4">For @(shopSetting?.ShopName ?? "Nadeem Traders")</div>
+                    <div class="text-muted" style="font-size: 0.70rem; margin-top: 3px;">Authorized Signatory</div>
+                </div>
+            </div>
+            <div class="text-center text-muted mt-3" style="font-size: 0.65rem; letter-spacing: 0.5px;">
+                * Computer Generated Sale Invoice &bull; Nadeem Traders Wholesale ERP *
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal (Screen Only) -->
+@if (showDeleteModal && invoice != null)
+{
+    <div class="modal fade show d-block no-print" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="bi bi-exclamation-triangle-fill me-2"></i>Void &amp; Delete Invoice</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showDeleteModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to void and delete <strong>Invoice #INV-@invoice.Id.ToString("D5")</strong>?</p>
+                    <div class="alert alert-warning py-2 small mb-0">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>
+                        <strong>Automatic Stock Restoration:</strong> All @invoice.Items.Sum(i => i.QuantityPieces) base pieces across @invoice.Items.Count items will be returned back to product stock.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => showDeleteModal = false">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteInvoiceAsync" disabled="@isDeleting">
+                        @if (isDeleting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Restoring stock &amp; deleting...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-trash me-1"></i>
+                            <span>Confirm Void &amp; Delete</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Invoice? invoice;
+    private ShopSetting? shopSetting;
+    private bool isLoading = true;
+    private bool showDeleteModal = false;
+    private bool isDeleting = false;
+    private string? errorMessage;
+
+    // Wholesale Calculations
+    private decimal customerPreviousBalance = 0m;
+    private bool hasCustomerAccount = false;
+    private int totalOverallPieces = 0;
+    private string amountInWords = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            shopSetting = await SettingsService.GetSettingsAsync();
+
+            using var db = await DbFactory.CreateDbContextAsync();
+            invoice = await db.Invoices
+                .Include(i => i.Customer)
+                .Include(i => i.Items)
+                    .ThenInclude(item => item.Product)
+                .FirstOrDefaultAsync(i => i.Id == Id);
+
+            if (invoice == null)
+            {
+                errorMessage = $"Invoice #{Id} was not found.";
+                return;
+            }
+
+            // Calculate piece totals across items
+            totalOverallPieces = invoice.Items.Sum(i => i.QuantityPieces);
+
+            // Calculate Customer Ledger previous balance
+            if (invoice.Customer != null && invoice.CustomerId > 0)
+            {
+                hasCustomerAccount = true;
+
+                var priorInvoicesList = await db.Invoices
+                    .Where(i => i.CustomerId == invoice.CustomerId && (i.Date < invoice.Date || (i.Date == invoice.Date && i.Id < invoice.Id)))
+                    .Select(i => i.Total - i.AmountPaid)
+                    .ToListAsync();
+                decimal priorInvoicesUnpaid = priorInvoicesList.Sum();
+
+                var priorPaymentsList = await db.CustomerPayments
+                    .Where(p => p.CustomerId == invoice.CustomerId && p.Date < invoice.Date)
+                    .Select(p => p.Amount)
+                    .ToListAsync();
+                decimal priorPayments = priorPaymentsList.Sum();
+
+                var priorReturnsList = await db.SalesReturns
+                    .Where(r => r.CustomerId == invoice.CustomerId && r.Date < invoice.Date)
+                    .Select(r => r.CreditReductionAmount)
+                    .ToListAsync();
+                decimal priorReturns = priorReturnsList.Sum();
+
+                customerPreviousBalance = invoice.Customer.StartingBalance + priorInvoicesUnpaid - priorPayments - priorReturns;
+            }
+            else
+            {
+                hasCustomerAccount = false;
+                customerPreviousBalance = 0m;
+            }
+
+            amountInWords = NumberToWordsConverter.ToRupees(invoice.Total);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading invoice: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteInvoiceAsync()
+    {
+        if (invoice == null) return;
+        isDeleting = true;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            using var transaction = await db.Database.BeginTransactionAsync();
+
+            var inv = await db.Invoices
+                .Include(i => i.Items)
+                .FirstOrDefaultAsync(i => i.Id == invoice.Id);
+
+            if (inv != null)
+            {
+                bool hasReturns = await db.SalesReturns.AnyAsync(r => r.InvoiceId == inv.Id);
+                if (hasReturns)
+                {
+                    errorMessage = $"Cannot void/delete Invoice #INV-{inv.Id:D5} because it has associated Customer Returns (Credit Notes). Please remove associated returns first.";
+                    showDeleteModal = false;
+                    return;
+                }
+
+                // Restore all items back into product stock pieces
+                foreach (var item in inv.Items)
+                {
+                    var prod = await db.Products.FindAsync(item.ProductId);
+                    if (prod != null)
+                    {
+                        prod.StockPieces += item.QuantityPieces;
+                    }
+                }
+
+                db.InvoiceItems.RemoveRange(inv.Items);
+                db.Invoices.Remove(inv);
+
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                Navigation.NavigateTo("/invoices");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to delete invoice: {ex.Message}";
+            showDeleteModal = false;
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+}

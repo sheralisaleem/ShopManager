@@ -1,0 +1,527 @@
+@page "/backup"
+@rendermode InteractiveServer
+@inject DatabaseBackupService BackupService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Database Backup & Recovery - Nadeem Traders</PageTitle>
+
+<div class="container-fluid px-3 px-md-4 py-3">
+    <!-- Executive Top Bar -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-3 border-bottom">
+        <div>
+            <h5 class="fw-bold text-dark mb-0 font-monospace" style="letter-spacing: -0.5px;">DATABASE BACKUP & DISASTER RECOVERY</h5>
+        </div>
+
+        <!-- Header Actions -->
+        <div class="d-flex align-items-center gap-2">
+            <a href="/api/backup/instant-download" class="btn btn-sm btn-success fw-semibold shadow-xs px-3" target="_blank">
+                <i class="bi bi-cloud-arrow-down-fill me-1"></i>1-Click Safety Download (.json.gz)
+            </a>
+            <button type="button" class="btn btn-sm btn-primary fw-semibold shadow-xs" @onclick="CreateManualSnapshotAsync" disabled="@isProcessing">
+                @if (isProcessing)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                    <span>Creating...</span>
+                }
+                else
+                {
+                    <i class="bi bi-plus-circle me-1"></i>
+                    <span>Create Snapshot</span>
+                }
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="RefreshDataAsync" title="Refresh backup register">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Alert / Feedback Notification -->
+    @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+    {
+        <div class="alert @(feedbackIsError ? "alert-danger" : "alert-success") alert-dismissible fade show shadow-xs py-2 px-3 mb-3 d-flex align-items-center small" role="alert">
+            <i class="bi @(feedbackIsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2 fs-6"></i>
+            <div>@feedbackMessage</div>
+            <button type="button" class="btn-close py-2" @onclick="() => feedbackMessage = null"></button>
+        </div>
+    }
+
+    <!-- 4 Pulse Metric Cards -->
+    <div class="row g-2 mb-3">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Last Backup Taken</div>
+                    <div class="fs-5 fw-bold font-monospace text-dark mt-1">
+                        @(stats?.LastBackupTime != null ? stats.LastBackupTime.Value.ToString("hh:mm tt") : "None Today")
+                    </div>
+                    @if (stats?.LastBackupTime != null)
+                    {
+                        <div class="small text-muted mt-1" style="font-size: 0.75rem;">
+                            @stats.LastBackupTime.Value.ToString("dd MMM yyyy")
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Available Snapshots</div>
+                    <div class="fs-5 fw-bold font-monospace text-primary mt-1">@backups.Count</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Database Size</div>
+                    <div class="fs-5 fw-bold font-monospace text-dark mt-1">@(stats?.FormattedSize ?? "0 KB")</div>
+                    <div class="small text-muted mt-1" style="font-size: 0.75rem;">
+                        @(stats?.TotalInvoices ?? 0) invoices • @(stats?.TotalCustomers ?? 0) customers
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border rounded-3 shadow-xs h-100 bg-white">
+                <div class="card-body p-2.5">
+                    <div class="text-secondary small fw-semibold text-uppercase" style="font-size: 0.70rem; letter-spacing: 0.5px;">Startup Auto-Backup</div>
+                    <div class="fs-5 fw-bold font-monospace text-success mt-1">
+                        <i class="bi bi-check-circle-fill me-1"></i>Enabled
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Workspace: Split Screen Grid -->
+    <div class="row g-3">
+        <!-- Left: Saved Snapshots Register (Col-8) -->
+        <div class="col-lg-8">
+            <div class="card border rounded-3 shadow-xs bg-white h-100">
+                <div class="card-header bg-white py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
+                    <div>
+                        <span class="fw-bold text-dark small text-uppercase" style="letter-spacing: 0.5px;">Saved Backup Snapshots</span>
+                        <span class="badge bg-secondary-subtle text-secondary ms-1">@backups.Count</span>
+                    </div>
+                    <span class="small text-muted" style="font-size: 0.72rem;">
+                        <i class="bi bi-cloud-check me-1"></i>PostgreSQL Cloud Snapshots
+                    </span>
+                </div>
+
+                <div class="card-body p-0">
+                    @if (isLoading)
+                    {
+                        <div class="text-center py-5">
+                            <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                            <div class="text-muted small mt-2">Loading snapshot history...</div>
+                        </div>
+                    }
+                    else if (backups.Count == 0)
+                    {
+                        <div class="text-center py-5 text-muted">
+                            <i class="bi bi-archive fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                            <div class="fw-semibold">No backup snapshots found.</div>
+                            <div class="small mt-1">Click "Create Snapshot" or "1-Click Safety Download" to generate your first backup.</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.78rem;">
+                                <thead class="table-light text-secondary border-bottom" style="font-size: 0.70rem; text-transform: uppercase;">
+                                    <tr>
+                                        <th class="ps-3 py-2">Snapshot Date</th>
+                                        <th>Filename</th>
+                                        <th>Type</th>
+                                        <th>Size</th>
+                                        <th class="text-end pe-3">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                     @foreach (var b in pagedBackups)
+                                    {
+                                        <tr>
+                                            <td class="ps-3 py-2">
+                                                <div class="fw-semibold text-dark">@b.CreatedAt.ToString("dd MMM yyyy, hh:mm tt")</div>
+                                                <div class="text-muted" style="font-size: 0.70rem;">@b.RelativeTime</div>
+                                            </td>
+                                            <td class="font-monospace text-secondary" style="font-size: 0.72rem;">
+                                                @b.FileName
+                                            </td>
+                                            <td>
+                                                @if (b.BackupType == "Daily Auto")
+                                                {
+                                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.5" style="font-size: 0.65rem;">
+                                                        <i class="bi bi-clock-history me-1"></i>Daily Auto
+                                                    </span>
+                                                }
+                                                else if (b.BackupType == "Pre-Restore Safety")
+                                                {
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-1.5 py-0.5" style="font-size: 0.65rem;">
+                                                        <i class="bi bi-shield-shaded me-1"></i>Pre-Restore
+                                                    </span>
+                                                }
+                                                else if (b.BackupType == "Uploaded External")
+                                                {
+                                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-1.5 py-0.5" style="font-size: 0.65rem;">
+                                                        <i class="bi bi-upload me-1"></i>External USB
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-secondary-subtle text-secondary border px-1.5 py-0.5" style="font-size: 0.65rem;">
+                                                        Manual
+                                                    </span>
+                                                }
+                                            </td>
+                                            <td class="font-monospace text-dark fw-semibold">
+                                                @b.FormattedSize
+                                            </td>
+                                            <td class="text-end pe-3">
+                                                <div class="btn-group btn-group-sm">
+                                                    <a href="/api/backup/download/@b.FileName" class="btn btn-outline-secondary py-0.5 px-2" title="Download to PC / USB" download>
+                                                        <i class="bi bi-download"></i>
+                                                    </a>
+                                                    <button type="button" class="btn btn-outline-primary py-0.5 px-2" title="Restore this snapshot" @onclick="() => OpenRestoreModal(b)">
+                                                        <i class="bi bi-arrow-counterclockwise"></i>
+                                                    </button>
+                                                    <button type="button" class="btn btn-outline-danger py-0.5 px-2" title="Delete snapshot" @onclick="() => OpenDeleteModal(b)">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @if (totalPages > 1)
+                        {
+                            <div class="card-footer bg-white py-2 px-3 border-top d-flex justify-content-between align-items-center small">
+                                <span class="text-muted" style="font-size: 0.72rem;">
+                                    Showing @((currentPage - 1) * pageSize + 1) - @(Math.Min(currentPage * pageSize, backups.Count)) of @backups.Count snapshots
+                                </span>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0.5 px-2" disabled="@(currentPage <= 1)" @onclick="() => currentPage--">
+                                        <i class="bi bi-chevron-left me-1"></i>Prev
+                                    </button>
+                                    <span class="btn btn-xs btn-light disabled py-0.5 px-2 fw-semibold">
+                                        Page @currentPage of @totalPages
+                                    </span>
+                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0.5 px-2" disabled="@(currentPage >= totalPages)" @onclick="() => currentPage++">
+                                        Next<i class="bi bi-chevron-right ms-1"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: USB Upload Station & Disaster Recovery Guide (Col-4) -->
+        <div class="col-lg-4">
+            <div class="d-flex flex-column gap-3">
+                <!-- Card 1: Upload External Backup File -->
+                <div class="card border rounded-3 shadow-xs bg-white">
+                    <div class="card-header bg-white py-2.5 px-3 border-bottom">
+                        <span class="fw-bold text-dark small text-uppercase" style="letter-spacing: 0.5px;">
+                            <i class="bi bi-usb-drive text-primary me-1"></i>Restore External Backup
+                        </span>
+                    </div>
+                    <div class="card-body p-3">
+                        <p class="small text-secondary mb-2" style="font-size: 0.75rem;">
+                            Select a saved backup file from your <strong>USB flash drive</strong>, external hard disk, or Google Drive download (.json.gz or legacy .db).
+                        </p>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-secondary" style="font-size: 0.72rem;">Choose Backup File</label>
+                            <InputFile class="form-control form-control-sm" OnChange="HandleFileSelected" accept=".gz,.json,.db,.sqlite,.sqlite3" disabled="@isProcessing" />
+                        </div>
+
+                        @if (selectedUploadFile != null)
+                        {
+                            <div class="p-2 bg-light border rounded-2 mb-3 small" style="font-size: 0.72rem;">
+                                <div class="fw-bold text-dark font-monospace text-truncate">@selectedUploadFile.Name</div>
+                                <div class="text-muted">Size: @((selectedUploadFile.Size / 1024.0).ToString("N1")) KB</div>
+                            </div>
+
+                            <button type="button" class="btn btn-sm btn-warning w-100 fw-semibold text-dark shadow-xs" @onclick="UploadAndRestoreAsync" disabled="@isProcessing">
+                                @if (isProcessing)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                    <span>Verifying &amp; Restoring...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-shield-exclamation me-1"></i>
+                                    <span>Verify &amp; Restore Database</span>
+                                }
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Confirm Restore -->
+@if (backupToRestore != null)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-3">
+                <div class="modal-header border-bottom bg-warning-subtle py-2.5 px-3">
+                    <h6 class="modal-title fw-bold text-dark mb-0">
+                        <i class="bi bi-exclamation-triangle-fill text-warning-emphasis me-2"></i>Confirm Database Restore
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="CloseRestoreModal" disabled="@isProcessing"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <p class="small text-dark mb-2">
+                        You are about to restore the active database to the snapshot:
+                    </p>
+                    <div class="p-2.5 bg-light border rounded font-monospace small mb-3">
+                        <div class="fw-bold text-primary">@backupToRestore.FileName</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">
+                            Created: @backupToRestore.CreatedAt.ToString("dd MMM yyyy, hh:mm tt") • Size: @backupToRestore.FormattedSize
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info py-2 px-2.5 small mb-0 d-flex align-items-start" style="font-size: 0.72rem;">
+                        <i class="bi bi-shield-check fs-6 me-2 text-info flex-shrink-0"></i>
+                        <div>
+                            <strong>Automatic Safety Guarantee:</strong> An emergency snapshot of your current database will be saved automatically as <code>PreRestore_Safety_...</code> before the restore begins.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-2 px-3 bg-light d-flex justify-content-between">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseRestoreModal" disabled="@isProcessing">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger fw-semibold shadow-xs" @onclick="ExecuteRestoreAsync" disabled="@isProcessing">
+                        @if (isProcessing)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                            <span>Restoring Database...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-arrow-counterclockwise me-1"></i>
+                            <span>Yes, Restore Snapshot</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal: Confirm Delete -->
+@if (backupToDelete != null)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 shadow-lg rounded-3">
+                <div class="modal-header border-bottom py-2.5 px-3">
+                    <h6 class="modal-title fw-bold text-dark mb-0">Delete Snapshot</h6>
+                    <button type="button" class="btn-close" @onclick="() => backupToDelete = null"></button>
+                </div>
+                <div class="modal-body p-3 small">
+                    Are you sure you want to delete <code class="fw-bold">@backupToDelete.FileName</code>? This snapshot file will be permanently removed from disk.
+                </div>
+                <div class="modal-footer border-top py-2 px-3 bg-light d-flex justify-content-between">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => backupToDelete = null">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-danger fw-semibold" @onclick="ExecuteDeleteAsync">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<BackupInfo> backups = new();
+    private DatabaseStats? stats;
+    private bool isLoading = true;
+    private bool isProcessing = false;
+    private string? feedbackMessage;
+    private bool feedbackIsError = false;
+
+    private int currentPage = 1;
+    private const int pageSize = 8;
+    private int totalPages => Math.Max(1, (int)Math.Ceiling((double)backups.Count / pageSize));
+    private IEnumerable<BackupInfo> pagedBackups => backups.Skip((currentPage - 1) * pageSize).Take(pageSize);
+
+    private BackupInfo? backupToRestore;
+    private BackupInfo? backupToDelete;
+    private IBrowserFile? selectedUploadFile;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshDataAsync();
+    }
+
+    private async Task RefreshDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            backups = BackupService.GetBackups();
+            stats = await BackupService.GetDatabaseStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Failed to load backups: {ex.Message}";
+            feedbackIsError = true;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task CreateManualSnapshotAsync()
+    {
+        isProcessing = true;
+        feedbackMessage = null;
+        try
+        {
+            var res = await BackupService.CreateBackupAsync("ShopManager_Manual", "Manual");
+            if (res.Success)
+            {
+                feedbackMessage = $"Snapshot '{res.Backup?.FileName}' created successfully ({res.Backup?.FormattedSize})!";
+                feedbackIsError = false;
+                await RefreshDataAsync();
+            }
+            else
+            {
+                feedbackMessage = res.Message;
+                feedbackIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Error creating backup: {ex.Message}";
+            feedbackIsError = true;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private void OpenRestoreModal(BackupInfo backup)
+    {
+        backupToRestore = backup;
+    }
+
+    private void CloseRestoreModal()
+    {
+        backupToRestore = null;
+    }
+
+    private async Task ExecuteRestoreAsync()
+    {
+        if (backupToRestore == null) return;
+
+        isProcessing = true;
+        feedbackMessage = null;
+        try
+        {
+            var res = await BackupService.RestoreBackupAsync(backupToRestore.FileName);
+            if (res.Success)
+            {
+                feedbackMessage = res.Message;
+                feedbackIsError = false;
+                backupToRestore = null;
+                await RefreshDataAsync();
+            }
+            else
+            {
+                feedbackMessage = res.Message;
+                feedbackIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Failed to restore database: {ex.Message}";
+            feedbackIsError = true;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private void OpenDeleteModal(BackupInfo backup)
+    {
+        backupToDelete = backup;
+    }
+
+    private async Task ExecuteDeleteAsync()
+    {
+        if (backupToDelete == null) return;
+
+        var deleted = BackupService.DeleteBackup(backupToDelete.FileName);
+        if (deleted)
+        {
+            feedbackMessage = $"Backup '{backupToDelete.FileName}' deleted successfully.";
+            feedbackIsError = false;
+        }
+        else
+        {
+            feedbackMessage = "Could not delete backup file.";
+            feedbackIsError = true;
+        }
+        backupToDelete = null;
+        await RefreshDataAsync();
+    }
+
+    private void HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        selectedUploadFile = e.File;
+        feedbackMessage = null;
+    }
+
+    private async Task UploadAndRestoreAsync()
+    {
+        if (selectedUploadFile == null) return;
+
+        isProcessing = true;
+        feedbackMessage = null;
+        try
+        {
+            // Limit 100MB
+            using var stream = selectedUploadFile.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024);
+            var res = await BackupService.UploadAndRestoreAsync(stream, selectedUploadFile.Name);
+            if (res.Success)
+            {
+                feedbackMessage = res.Message;
+                feedbackIsError = false;
+                selectedUploadFile = null;
+                await RefreshDataAsync();
+            }
+            else
+            {
+                feedbackMessage = res.Message;
+                feedbackIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Upload and restore failed: {ex.Message}";
+            feedbackIsError = true;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+}

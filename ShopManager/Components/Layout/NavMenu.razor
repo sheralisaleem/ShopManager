@@ -1,0 +1,128 @@
+<div class="no-print enterprise-sidebar d-flex flex-column flex-shrink-0 p-2 text-white min-vh-100" 
+     style="width: @(isCollapsed ? "68px" : "250px"); transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1);">
+    
+    <!-- Brand Identity Header & Toggle Button -->
+    <div class="d-flex align-items-center justify-content-between mb-3 px-1">
+        <a href="/" class="d-flex align-items-center text-white text-decoration-none overflow-hidden" title="Nadeem Traders ERP">
+            <img src="/images/logo-emblem.png" alt="Logo" class="rounded p-1 bg-white shadow-sm flex-shrink-0" style="height: 36px; width: 36px; object-fit: contain;" />
+            @if (!isCollapsed)
+            {
+                <div class="ms-2 text-nowrap">
+                    <div class="fw-bold text-white fs-6 lh-1" style="letter-spacing: -0.02em;">Nadeem Traders</div>
+                    <div class="text-secondary small mt-0.5" style="font-size: 0.68rem; letter-spacing: 0.04em; font-weight: 500;">WHOLESALE ERP</div>
+                </div>
+            }
+        </a>
+        <button type="button" class="btn btn-xs text-secondary p-1 border-0 shadow-none" @onclick="ToggleSidebar" title="@(isCollapsed ? "Expand Sidebar" : "Collapse Sidebar")">
+            <i class="bi @(isCollapsed ? "bi-chevron-double-right" : "bi-chevron-double-left") fs-6 text-white-50"></i>
+        </button>
+    </div>
+
+    <!-- Navigation List with Categorized Sections -->
+    <div class="d-flex flex-column mb-auto overflow-y-auto" style="margin-left: -0.15rem; margin-right: -0.15rem;">
+        
+        <!-- SECTION 1: OPERATIONS -->
+        @if (!isCollapsed)
+        {
+            <div class="sidebar-section-title">Core Operations</div>
+        }
+        else
+        {
+            <hr class="border-secondary border-opacity-25 my-1" />
+        }
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center justify-content-between" href="/" Match="NavLinkMatch.All" title="Dashboard">
+            <span class="d-flex align-items-center gap-2">
+                <i class="bi bi-grid-1x2 @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+                @if (!isCollapsed) { <span>Dashboard</span> }
+            </span>
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center justify-content-between" href="/pos" title="Smart POS (Alt+P)">
+            <span class="d-flex align-items-center gap-2">
+                <i class="bi bi-calculator @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+                @if (!isCollapsed) { <span>Smart POS</span> }
+            </span>
+            @if (!isCollapsed)
+            {
+                <span class="badge bg-light text-dark font-monospace py-0.5 px-1.5" style="font-size: 0.65rem;">Alt+P</span>
+            }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/invoices" title="Invoices">
+            <i class="bi bi-receipt @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Invoices</span> }
+        </NavLink>
+
+        <!-- SECTION 2: LEDGERS & STOCK -->
+        @if (!isCollapsed)
+        {
+            <div class="sidebar-section-title mt-2">Ledgers & Stock</div>
+        }
+        else
+        {
+            <hr class="border-secondary border-opacity-25 my-1" />
+        }
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/customers" title="Customers & Ledgers">
+            <i class="bi bi-people @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Customers &amp; Ledgers</span> }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/products" title="Products & Stock">
+            <i class="bi bi-boxes @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Products &amp; Stock</span> }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/vendors" title="Suppliers & Inward">
+            <i class="bi bi-truck @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Suppliers &amp; Inward</span> }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/returns" title="Returns & Claims">
+            <i class="bi bi-arrow-left-right @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Returns &amp; Claims</span> }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/expenses" title="Shop Expenses">
+            <i class="bi bi-cash-coin @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Shop Expenses</span> }
+        </NavLink>
+
+        <!-- SECTION 3: INTELLIGENCE & ADMIN -->
+        @if (!isCollapsed)
+        {
+            <div class="sidebar-section-title mt-2">Insights & Admin</div>
+        }
+        else
+        {
+            <hr class="border-secondary border-opacity-25 my-1" />
+        }
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/reports" title="Financial Reports">
+            <i class="bi bi-graph-up @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Financial Reports</span> }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/backup" title="Database Backup">
+            <i class="bi bi-shield-check @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>Database Backup</span> }
+        </NavLink>
+        <NavLink class="nav-link sidebar-nav-link d-flex align-items-center gap-2" href="/settings" title="System Settings">
+            <i class="bi bi-sliders @(isCollapsed ? "fs-5 mx-auto" : "")"></i>
+            @if (!isCollapsed) { <span>System Settings</span> }
+        </NavLink>
+    </div>
+
+    <!-- Sleek System Status Footer -->
+    <div class="pt-2 border-top border-secondary border-opacity-25 mt-2 px-1">
+        <div class="d-flex align-items-center justify-content-between text-secondary" style="font-size: 0.72rem;">
+            <span class="d-flex align-items-center gap-1.5">
+                <span class="rounded-circle bg-success d-inline-block" style="width: 7px; height: 7px;"></span>
+                @if (!isCollapsed) { <span>Ready • Local</span> }
+            </span>
+            @if (!isCollapsed)
+            {
+                <span class="font-monospace text-muted" style="font-size: 0.68rem;">v2.5</span>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool isCollapsed = false;
+    private void ToggleSidebar()
+    {
+        isCollapsed = !isCollapsed;
+    }
+}
