@@ -91,73 +91,6 @@ window.shopCharts = window.shopCharts || {};
             Object.keys(window.shopCharts).forEach(id => destroyChart(id));
         },
 
-        // 1. Executive Summary: Revenue & Profit Allocation Doughnut
-        renderRevenueDistributionChart: function (canvasId, cogs, expenses, netProfit) {
-            const canvas = getCanvas(canvasId);
-            if (!canvas) return;
-
-            const ctx = canvas.getContext('2d');
-            const total = cogs + expenses + Math.max(0, netProfit);
-            const netMarginPct = total > 0 ? ((netProfit / total) * 100).toFixed(1) : '0';
-
-            window.shopCharts[canvasId] = new Chart(ctx, {
-                type: 'doughnut',
-                data: {
-                    labels: ['Inward Factory Cost (COGS)', 'Shop Operating Expenses', 'Retained Net Profit'],
-                    datasets: [{
-                        data: [cogs, expenses, Math.max(0, netProfit)],
-                        backgroundColor: ['#475569', '#f43f5e', '#10b981'],
-                        hoverBackgroundColor: ['#334155', '#e11d48', '#059669'],
-                        borderWidth: 3,
-                        borderColor: '#ffffff',
-                        spacing: 2,
-                        hoverOffset: 6
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    cutout: '74%',
-                    animation: { duration: 600, easing: 'easeOutQuart' },
-                    plugins: {
-                        centerMetric: {
-                            display: true,
-                            title: 'Net Profit',
-                            value: formatRs(netProfit),
-                            valueColor: netProfit >= 0 ? '#0f172a' : '#e11d48',
-                            subtitle: `${netMarginPct}% Margin`,
-                            subtitleColor: netProfit >= 0 ? '#059669' : '#e11d48'
-                        },
-                        legend: {
-                            position: 'bottom',
-                            labels: {
-                                boxWidth: 10,
-                                boxHeight: 10,
-                                padding: 14,
-                                font: { ...baseFont, weight: '500' },
-                                color: '#334155'
-                            }
-                        },
-                        tooltip: {
-                            backgroundColor: '#0f172a',
-                            titleColor: '#ffffff',
-                            bodyColor: '#cbd5e1',
-                            padding: 12,
-                            cornerRadius: 8,
-                            boxPadding: 4,
-                            callbacks: {
-                                label: function (ctx) {
-                                    const val = ctx.raw || 0;
-                                    const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
-                                    return ` ${ctx.label}: ${formatRs(val)} (${pct}% of turnover)`;
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        },
-
         // 2. Sales Tab: Dual-Axis Combo Chart (Gradient Revenue Area + Bill Count Bars)
         renderSalesTrendChart: function (canvasId, dateLabels, revenueData, invoiceCounts) {
             const canvas = getCanvas(canvasId);
@@ -485,20 +418,20 @@ window.shopCharts = window.shopCharts || {};
         },
 
         // 6. Customer Aging: Aging Buckets Donut with Center Metric
-        renderAgingDoughnutChart: function (canvasId, currentAmt, mediumAmt, overdueAmt) {
+        renderAgingDoughnutChart: function (canvasId, currentAmt, mediumAmt, inactiveAmt) {
             const canvas = getCanvas(canvasId);
             if (!canvas) return;
 
             const ctx = canvas.getContext('2d');
-            const total = currentAmt + mediumAmt + overdueAmt;
-            const criticalPct = total > 0 ? ((overdueAmt / total) * 100).toFixed(1) : '0';
+            const total = currentAmt + mediumAmt + inactiveAmt;
+            const inactivePct = total > 0 ? ((inactiveAmt / total) * 100).toFixed(1) : '0';
 
             window.shopCharts[canvasId] = new Chart(ctx, {
                 type: 'doughnut',
                 data: {
-                    labels: ['Active Rotation (≤ 7 Days)', 'Medium Credit (8–30 Days)', 'Critical (> 30 Days)'],
+                    labels: ['Up to 7 days', '8–30 days', 'Over 30 days or no activity'],
                     datasets: [{
-                        data: [currentAmt, mediumAmt, overdueAmt],
+                        data: [currentAmt, mediumAmt, inactiveAmt],
                         backgroundColor: ['#10b981', '#f59e0b', '#e11d48'],
                         hoverBackgroundColor: ['#059669', '#d97706', '#be123c'],
                         borderWidth: 3,
@@ -518,8 +451,8 @@ window.shopCharts = window.shopCharts || {};
                             title: 'Market Udhaar',
                             value: formatRs(total),
                             valueColor: '#0f172a',
-                            subtitle: overdueAmt > 0 ? `${criticalPct}% Critical` : 'Safe Rotation',
-                            subtitleColor: overdueAmt > 0 ? '#e11d48' : '#059669'
+                            subtitle: inactiveAmt > 0 ? `${inactivePct}% with no recent activity` : '',
+                            subtitleColor: inactiveAmt > 0 ? '#e11d48' : '#059669'
                         },
                         legend: {
                             position: 'bottom',
