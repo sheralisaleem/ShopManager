@@ -1,6 +1,6 @@
 <div align="center">
   <h1>ShopManager</h1>
-  <p><strong>Point of sale, inventory, and ledgers for a wholesale counter.</strong></p>
+  <p><strong>Business management ERP for wholesale and retail.</strong></p>
   <p>
     <img src="https://img.shields.io/badge/.NET-8-512BD4?logo=dotnet&amp;logoColor=white&amp;style=flat-square" alt=".NET 8" />
     <img src="https://img.shields.io/badge/Blazor-Interactive%20Server-6D28D9?logo=blazor&amp;logoColor=white&amp;style=flat-square" alt="Blazor Interactive Server" />
@@ -22,6 +22,14 @@ The running app with its built-in sample records.
 | --- | --- |
 | [![Smart POS with a line-item grid and payment controls](docs/screenshots/pos.png)](docs/screenshots/pos.png) | [![Product catalog with carton and piece counts](docs/screenshots/inventory.png)](docs/screenshots/inventory.png) |
 | Build an invoice with keyboard shortcuts and record payment at the counter. | Review stock quantities, pack sizes, and prices in the catalog. |
+
+### Financial reports
+
+Filter sales by period, review invoice volume and returns, and see how much was paid at billing. The Reports page also includes cash movement, profit, stock, ledgers, and expenses.
+
+![Financial Reports Sales tab with date filters, key metrics, and sales and payment charts](docs/screenshots/reports-sales.png)
+
+[View the net sales and payments breakdown](docs/screenshots/reports-sales-breakdown.png)
 
 ## Features
 
