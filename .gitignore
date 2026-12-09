@@ -3,6 +3,8 @@
 **/obj/
 **/Publish/
 **/publish/
+**/TestResults/
+**/node_modules/
 
 ## Flutter artifacts
 **/.dart_tool/
@@ -12,12 +14,15 @@
 **/.pub-cache/
 **/.pub/
 **/*.apk
+**/*.aab
+**/local.properties
 
 ## IDE and Editor files
 **/.vs/
 **/.vscode/
 **/.idea/
 .agents/
+.codex-attachments/
 *.user
 *.suo
 
@@ -36,6 +41,15 @@ Backups/
 *.sqlite3-*
 .env
 .env.*
+appsettings.Local.json
+appsettings.*.Local.json
+appsettings.local.json
+appsettings.*.local.json
+key.properties
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.log
 NeonAPIKEY.txt
 .neon
-node_modules/
