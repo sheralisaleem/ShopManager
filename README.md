@@ -10,7 +10,7 @@
   <p><a href="#screenshots">Screenshots</a> · <a href="#features">Features</a> · <a href="#run-locally">Run locally</a> · <a href="#mobile-companion">Mobile companion</a></p>
 </div>
 
-ShopManager powers the Nadeem Traders sales counter. Staff can enter sales by the piece or carton, track inventory as it moves, and manage customer and supplier balances in their **khata** (account ledger). The Blazor app uses a local SQLite database, with optional Neon PostgreSQL sync and a Flutter companion for offline mobile work.
+ShopManager helps wholesale and retail teams sell by the piece or carton, track stock, and manage customer and supplier balances in their **khata** (account ledger). The Blazor app uses a local SQLite database, with optional Neon PostgreSQL sync and a Flutter companion for offline mobile work.
 
 ## Screenshots
 
@@ -71,5 +71,5 @@ In the companion app’s settings, enter the desktop’s LAN address with port `
 | Path | Contents |
 | --- | --- |
 | [`ShopManager/`](ShopManager/) | ASP.NET Core and Blazor app, EF Core models, backup service, and sync API |
-| [`nadeem_traders_mobile/`](nadeem_traders_mobile/) | Flutter app, local storage, and sync services |
+| [Mobile companion](nadeem_traders_mobile/) | Flutter app, local storage, and sync services |
 | [`publish.bat`](publish.bat) | Self-contained Windows x64 build script |

@@ -1,4 +1,4 @@
-# nadeem_traders_mobile
+# ShopManager mobile companion
 
 A new Flutter project.
 
