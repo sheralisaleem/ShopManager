@@ -16,11 +16,11 @@ ShopManager helps wholesale and retail teams sell by the piece or carton, track 
 
 The running app with its built-in sample records.
 
-![ShopManager dashboard showing sales, profit, receivables, and cash flow](docs/screenshots/dashboard.png)
+![ShopManager dashboard showing sales, profit, receivables, and cash flow](docs/screenshots/shopmanager-dashboard.png)
 
 | Smart POS | Products & stock |
 | --- | --- |
-| [![Smart POS with a line-item grid and payment controls](docs/screenshots/pos.png)](docs/screenshots/pos.png) | [![Product catalog with carton and piece counts](docs/screenshots/inventory.png)](docs/screenshots/inventory.png) |
+| [![Smart POS with a line-item grid and payment controls](docs/screenshots/shopmanager-smart-pos.png)](docs/screenshots/shopmanager-smart-pos.png) | [![Product catalog with carton and piece counts](docs/screenshots/shopmanager-products-stock.png)](docs/screenshots/shopmanager-products-stock.png) |
 | Build an invoice with keyboard shortcuts and record payment at the counter. | Review stock quantities, pack sizes, and prices in the catalog. |
 
 ### Financial reports
